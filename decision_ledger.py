@@ -128,8 +128,17 @@ class KeyCustody:
             vk = VerifyKey(bytes.fromhex(pubkey_hex))
             vk.verify(payload_bytes, bytes.fromhex(signature_hex))
             return True
-        except BadSignatureError:
+        except (BadSignatureError, ValueError, TypeError):
             return False
+
+
+def key_id_for_pubkey(pubkey_hex: str) -> str:
+    """key_id is the first 16 hex chars of sha256(raw public key bytes)."""
+
+    try:
+        return hashlib.sha256(bytes.fromhex(pubkey_hex)).hexdigest()[:16]
+    except (ValueError, TypeError):
+        return ""
 
 
 def canonical_json(obj: Any) -> bytes:
@@ -360,7 +369,22 @@ class DecisionLedger:
             self.db.rollback()
             raise RuntimeError(f"DecisionLedger.record() failed: {e}") from e
 
-    def verify_chain(self) -> dict[str, Any]:
+    def _registry_pubkeys(self) -> dict[str, str]:
+        rows = self.db.execute("SELECT key_id, pubkey_hex FROM key_registry").fetchall()
+        return {r[0]: r[1] for r in rows}
+
+    def verify_chain(self, trusted_pubkeys: dict[str, str] | None = None) -> dict[str, Any]:
+        """Verify every record: chain links, record hashes and Ed25519 signatures.
+
+        By default each record's signature is checked against the public key
+        stored for its key_id in this database's key_registry. Because the
+        registry lives in the same database as the records, someone who can
+        rewrite the database could also swap in their own key and re-sign.
+        Pass ``trusted_pubkeys`` ({key_id: pubkey_hex}, obtained out of band)
+        to verify against pinned keys instead; records signed by any other key
+        then fail verification.
+        """
+
         rows = self.db.execute(
             "SELECT seq, decision_id, key_id, input_hash, model_version, "
             "model_fingerprint, policy_version, operator_id, risk_tier, "
@@ -371,25 +395,35 @@ class DecisionLedger:
         if not rows:
             return {"valid": True, "record_count": 0, "message": "empty chain"}
 
-        head = self.db.execute("SELECT record_count FROM chain_head WHERE id=1").fetchone()
-        if head and int(head[0]) != len(rows):
+        head = self.db.execute(
+            "SELECT last_record_hash, record_count FROM chain_head WHERE id=1"
+        ).fetchone()
+        if head and int(head[1]) != len(rows):
             return {
                 "valid": False,
-                "message": f"chain_head.record_count={head[0]} != COUNT(*)={len(rows)}",
+                "message": f"chain_head.record_count={head[1]} != COUNT(*)={len(rows)}",
                 "record_count": len(rows),
+            }
+
+        key_source = "trusted" if trusted_pubkeys is not None else "registry"
+        pubkeys = dict(trusted_pubkeys) if trusted_pubkeys is not None else self._registry_pubkeys()
+
+        def _broken(seq: int, did: str, message: str) -> dict[str, Any]:
+            return {
+                "valid": False,
+                "broken_at_seq": seq,
+                "broken_at_id": did,
+                "message": message,
+                "record_count": len(rows),
+                "key_source": key_source,
             }
 
         prev_hash = GENESIS_HASH
         for row in rows:
-            (seq, did, kid, ih, mv, mf, pv, oid, rt, ts, nonce, ns, ph, rh, _sig, sv) = row
+            (seq, did, kid, ih, mv, mf, pv, oid, rt, ts, nonce, ns, ph, rh, sig, sv) = row
 
             if ph != prev_hash:
-                return {
-                    "valid": False,
-                    "broken_at_seq": seq,
-                    "broken_at_id": did,
-                    "message": f"prev_hash mismatch at seq {seq}",
-                }
+                return _broken(seq, did, f"prev_hash mismatch at seq {seq}")
 
             partial = DecisionRecord(
                 decision_id=did,
@@ -412,20 +446,33 @@ class DecisionLedger:
             computed_hash = hashlib.sha256(computed_bytes).hexdigest()
 
             if computed_hash != rh:
-                return {
-                    "valid": False,
-                    "broken_at_seq": seq,
-                    "broken_at_id": did,
-                    "message": f"record_hash mismatch at seq {seq}",
-                }
+                return _broken(seq, did, f"record_hash mismatch at seq {seq}")
+
+            pubkey_hex = pubkeys.get(kid)
+            if pubkey_hex is None:
+                return _broken(seq, did, f"unknown key_id {kid} at seq {seq} ({key_source} keys)")
+            if key_id_for_pubkey(pubkey_hex) != kid:
+                return _broken(seq, did, f"key_id {kid} does not match its public key at seq {seq}")
+            if not KeyCustody.verify_external(pubkey_hex, computed_bytes, sig):
+                return _broken(seq, did, f"signature invalid at seq {seq}")
 
             prev_hash = rh
+
+        if head and head[0] != prev_hash:
+            return {
+                "valid": False,
+                "message": "chain_head.last_record_hash does not match the last record",
+                "record_count": len(rows),
+                "key_source": key_source,
+            }
 
         return {
             "valid": True,
             "record_count": len(rows),
+            "signatures_verified": len(rows),
+            "key_source": key_source,
             "chain_head": prev_hash,
-            "key_ids_seen": list({r[2] for r in rows}),
+            "key_ids_seen": sorted({r[2] for r in rows}),
         }
 
     def export_proof(self, decision_id: str) -> dict[str, Any]:
@@ -465,9 +512,15 @@ class DecisionLedger:
         kr = self.db.execute(
             "SELECT pubkey_hex FROM key_registry WHERE key_id=?", (rec.key_id,)
         ).fetchone()
-        pubkey_hex = kr[0] if kr else self._custody.pubkey_hex
+        # No fallback to the current signing key: a record whose key_id is not
+        # registered cannot be verified, and must not appear valid.
+        pubkey_hex = kr[0] if kr else None
 
-        sig_valid = KeyCustody.verify_external(pubkey_hex, signed_payload, rec.signature)
+        sig_valid = (
+            pubkey_hex is not None
+            and key_id_for_pubkey(pubkey_hex) == rec.key_id
+            and KeyCustody.verify_external(pubkey_hex, signed_payload, rec.signature)
+        )
 
         return {
             "record": asdict(rec),
@@ -478,6 +531,7 @@ class DecisionLedger:
                 "signature_valid": sig_valid,
                 "pubkey_hex": pubkey_hex,
                 "key_id": rec.key_id,
+                "key_registered": kr is not None,
                 "signed_payload_schema": "sha256(canonical_json(record_fields_without_signature))",
             },
             "how_to_verify": (
