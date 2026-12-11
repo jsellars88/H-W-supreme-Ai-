@@ -92,6 +92,11 @@ python white_swan_art.py
 python -c "from white_swan_art import run_rescuechain; run_rescuechain()"
 ```
 
+### Verify Both Ledgers
+```bash
+make verify   # exits with an error if a ledger fails verification
+```
+
 ### Verify Specific Ledger
 ```bash
 python -c "from governance_ledger import ForensicLedger; ok, reason = ForensicLedger.verify('art_tornado_ledger.json'); print(f'Tornado: {ok} — {reason}')"
@@ -245,14 +250,8 @@ for e in doc['entries']:
 
 ## 10. Performance Notes
 
-- Full `make run` typically takes 2-3 minutes
-- Test suite (62 tests): ~30-40 seconds
-- Tornado scenario: ~10 seconds
-- RescueChain scenario: ~15 seconds
-- Ledger verification: ~1 second per ledger
-- Report generation: ~2 seconds
-
-Total elapsed time is dominated by the test suite execution.
+- `python main.py all` takes a few seconds: the A.R.T. test suite, both scenarios and ledger verification each finish in well under a second
+- `make run` takes longer because it first cleans and reinstalls dependencies with pip
 
 ---
 
@@ -271,7 +270,7 @@ To run in GitHub Actions or similar:
   run: python main.py all -v
 
 - name: Upload ledgers as artifacts
-  uses: actions/upload-artifact@v3
+  uses: actions/upload-artifact@v4
   with:
     name: mission-ledgers
     path: |
@@ -282,4 +281,4 @@ To run in GitHub Actions or similar:
 
 ---
 
-Last updated: 2026-07-07
+Last updated: 2026-12-11

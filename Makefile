@@ -7,10 +7,10 @@ help:
 	@echo "  make install          Install dependencies"
 	@echo "  make config           Display unified configuration"
 	@echo "  make run              Run all operations (unified orchestrator) ⭐"
-	@echo "  make test             Run full test suite (62 tests)"
+	@echo "  make test             Run the A.R.T. and kernel test suites (as CI does)"
 	@echo "  make tornado          Run Tornado scenario with 6 decisions"
 	@echo "  make rescuechain      Run RescueChain scenario with 7 decisions"
-	@echo "  make verify           Verify all mission ledger integrity"
+	@echo "  make verify           Verify both mission ledgers (fails if one is invalid)"
 	@echo "  make lint             Run code style checks (flake8, black, isort)"
 	@echo "  make clean            Remove artifacts (*.pyc, __pycache__, ledgers)"
 	@echo "  make run-all          Run all scenarios and verify (legacy)"
@@ -39,9 +39,9 @@ run: clean install
 	@echo ""
 
 test:
-	@echo "Running White Swan A.R.T. test suite..."
-	pytest test_white_swan_art.py -v --tb=short
-	@echo "✓ Test suite complete"
+	@echo "Running White Swan A.R.T. and kernel test suites..."
+	pytest test_white_swan_art.py tests -v --tb=short
+	@echo "✓ Test suites complete"
 
 tornado:
 	@echo "Running Tornado Scenario..."
@@ -55,15 +55,7 @@ rescuechain:
 
 verify:
 	@echo "Verifying mission ledger integrity..."
-	@python -c "from governance_ledger import ForensicLedger; import os; \
-	ledgers = ['art_tornado_ledger.json', 'rescuechain_ledger.json']; \
-	for ledger in ledgers: \
-		if os.path.exists(ledger): \
-			ok, reason = ForensicLedger.verify(ledger); \
-			status = '✓ PASS' if ok else '✗ FAIL'; \
-			print(f'{ledger}: {status} — {reason}'); \
-		else: \
-			print(f'{ledger}: SKIP (not found)');"
+	python main.py verify --no-report
 	@echo "✓ Verification complete"
 
 lint:
@@ -90,7 +82,7 @@ run-all: clean install test tornado rescuechain verify
 	@echo "╔════════════════════════════════════════════════════════╗"
 	@echo "║  White Swan A.R.T. — Full Test & Scenario Run Complete  ║"
 	@echo "║  ✓ Dependencies installed                              ║"
-	@echo "║  ✓ 62 tests passed                                     ║"
+	@echo "║  ✓ Test suites passed                                  ║"
 	@echo "║  ✓ Tornado scenario executed (6 decisions)             ║"
 	@echo "║  ✓ RescueChain scenario executed (7 decisions)         ║"
 	@echo "║  ✓ All ledgers verified (cryptographic integrity)      ║"
