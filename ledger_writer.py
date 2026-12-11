@@ -113,9 +113,9 @@ class LedgerWriter:
             raise result
         return result
 
-    def verify_chain(self) -> dict[str, Any]:
+    def verify_chain(self, trusted_pubkeys: dict[str, str] | None = None) -> dict[str, Any]:
         rq: queue.Queue[Any] = queue.Queue(maxsize=1)
-        self._q.put(({"__verify__": True}, rq))
+        self._q.put(({"__verify__": True, "trusted_pubkeys": trusted_pubkeys}, rq))
         result = rq.get()
         if isinstance(result, Exception):
             raise result
@@ -181,7 +181,10 @@ class LedgerWriter:
                 if kwargs.get("__shutdown__"):
                     break
                 if kwargs.get("__verify__"):
-                    rq.put(ledger.verify_chain())
+                    try:
+                        rq.put(ledger.verify_chain(kwargs.get("trusted_pubkeys")))
+                    except Exception as e:
+                        rq.put(e)
                     continue
 
                 export_id = kwargs.get("__export_proof__")
