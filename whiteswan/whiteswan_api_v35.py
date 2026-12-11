@@ -140,7 +140,7 @@ async def op_handler(req: Request, exc: Exception):
     )
 
 
-@app.exception_handler(k34.GovernanceViolation)
+@app.exception_handler(k34.GovernanceViolationError)
 async def gov_handler(req: Request, exc: Exception):
     return JSONResponse(
         status_code=400, content={"error": "governance_violation", "detail": str(exc)}
