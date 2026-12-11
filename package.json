@@ -7,7 +7,7 @@
     "start": "next start"
   },
   "dependencies": {
-    "next": "latest",
+    "next": "^16.5.1",
     "react": "latest",
     "react-dom": "latest",
     "next-pwa": "^5.6.0"

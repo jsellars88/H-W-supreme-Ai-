@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ['3.9', '3.10', '3.11', '3.12']
+        python-version: ['3.10', '3.11', '3.12']
     
     steps:
     - uses: actions/checkout@v3
@@ -33,14 +33,14 @@ jobs:
     
     - name: Upload operations report
       if: always()
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: operations-report-py${{ matrix.python-version }}
         path: OPERATIONS_REPORT.json
     
     - name: Upload ledgers
       if: always()
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: mission-ledgers-py${{ matrix.python-version }}
         path: |
@@ -93,7 +93,7 @@ jobs:
     
     - name: Upload security report
       if: always()
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: security-report
         path: bandit-report.json

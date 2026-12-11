@@ -1,6 +1,6 @@
 fastapi==0.115.0
 uvicorn[standard]==0.32.0
-pynacl==1.5.0
+pynacl==1.6.2
 requests==2.33.0
 
 # White Swan A.R.T. — Additional Dependencies (F-3 partial closure)
@@ -11,6 +11,9 @@ cryptography>=42.0
 
 # Testing framework for comprehensive test suite
 pytest>=8.0
+
+# HTTP client required by fastapi.testclient (tests/integration_test_v35.py); also declared in pyproject.toml
+httpx>=0.25.0
 
 # JSON processing (standard library, included for reference)
 # json (builtin)
