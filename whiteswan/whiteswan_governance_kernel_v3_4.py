@@ -1289,6 +1289,16 @@ class Governor:
 
     def initiate_emergency_override(self, reason: str) -> str:
         trustees = self.db.get_active_trustees()
+        if not trustees:
+            # No registered trustee can sign, so no quorum can ever be valid.
+            # Refuse rather than open an override that anyone could approve.
+            self._refuse(
+                RefusalTier.R2_AUTH,
+                RefusalReason.QUORUM_NOT_MET,
+                note="no_active_trustees",
+                reason_given=reason,
+            )
+            raise InsufficientAuthorityError("Emergency override requires registered trustees")
         required = max(1, int(len(trustees) * self.quorum_threshold) + 1)
         oid = secrets.token_hex(8)
         with self.db._lock:
@@ -1315,23 +1325,20 @@ class Governor:
         required, collected = int(r[0]), json.loads(r[1])
         if trustee_id in [c["trustee_id"] for c in collected]:
             return False
-        # Verify trustee signature against registered pubkey
+        # Only an active, registered trustee with a key on file may approve,
+        # and the signature over the override id must verify against that key.
         trustee = self.db.conn.execute(
             "SELECT pubkey_hex FROM quorum_trustees WHERE trustee_id=? AND active=1", (trustee_id,)
         ).fetchone()
-        if trustee and trustee[0]:
-            try:
-                vk = VerifyKey(bytes.fromhex(trustee[0]))
-                vk.verify(override_id.encode(), bytes.fromhex(signature))
-            except Exception:
-                self.vault.log(
-                    "KERNEL",
-                    "EMERGENCY_APPROVAL_REJECTED",
-                    override_id=override_id,
-                    trustee_id=trustee_id,
-                    reason="bad_signature",
-                )
-                return False
+        if not trustee or not trustee[0]:
+            self._reject_emergency_approval(override_id, trustee_id, "unknown_trustee")
+            return False
+        try:
+            vk = VerifyKey(bytes.fromhex(trustee[0]))
+            vk.verify(override_id.encode(), bytes.fromhex(signature))
+        except Exception:
+            self._reject_emergency_approval(override_id, trustee_id, "bad_signature")
+            return False
         collected.append({"trustee_id": trustee_id, "signature": signature, "at": now_z()})
         with self.db._lock:
             self.db.conn.execute(
@@ -1350,6 +1357,16 @@ class Governor:
         if len(collected) >= required:
             return self._execute_emergency_override(override_id)
         return True
+
+    def _reject_emergency_approval(self, override_id: str, trustee_id: str, why: str):
+        self.vault.log(
+            "KERNEL",
+            "EMERGENCY_APPROVAL_REJECTED",
+            override_id=override_id,
+            trustee_id=trustee_id,
+            reason=why,
+        )
+        self.telemetry.inc("emergency_approvals_rejected_total", {"reason": why})
 
     def _execute_emergency_override(self, override_id: str) -> bool:
         with self.db._lock:

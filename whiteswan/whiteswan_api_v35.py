@@ -447,7 +447,10 @@ def emergency_initiate(body: EmergencyInitReq, request: Request):
     _check_auth(request, write=True)
     ker = _require_kernel()
     # v3.4 signature: initiate_emergency_override(reason) -> override_id
-    eid = ker.gov.initiate_emergency_override(body.reason)
+    try:
+        eid = ker.gov.initiate_emergency_override(body.reason)
+    except k34.InsufficientAuthorityError as exc:
+        raise HTTPException(409, "no_active_trustees") from exc
     return {"emergency_id": eid}
 
 
