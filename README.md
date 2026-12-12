@@ -27,6 +27,8 @@ Each part is labelled with where it stands today. "Tested" means it has automate
 
 The wider ecosystem in the Holmes & Watson vision (OmniBots, Omni-Scout, the remaining WhiteSwan planes and subsystems, and more) is **planned** and is not part of this codebase yet.
 
+See the **[ecosystem map and roadmap](docs/ECOSYSTEM_MAP.md)** for the whole Holmes & Watson vision on the Eight Sovereign Planes and where each part stands.
+
 ---
 
 ## Requirements
