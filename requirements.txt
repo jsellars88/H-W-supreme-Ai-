@@ -3,6 +3,11 @@ uvicorn[standard]==0.32.0
 pynacl==1.6.2
 requests==2.33.0
 
+# Website on Render: app/main.py is a Flask app, and Render starts it with
+# `gunicorn app.main:app --bind 0.0.0.0:$PORT` (see render.yaml)
+flask==3.1.3
+gunicorn==27.0.1
+
 # White Swan A.R.T. — Additional Dependencies (F-3 partial closure)
 # Governance Engine + Test Suite + Forensic Ledger
 
