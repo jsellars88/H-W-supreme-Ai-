@@ -28,6 +28,8 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from hws_ledger import KeyCustody, Ledger, MemoryStore
+
 app = FastAPI(title="H&WS Cornerstone Governance Server", version="2.0.0")
 
 
@@ -58,22 +60,6 @@ crypto = CryptoCore()
 
 db = sqlite3.connect(":memory:", check_same_thread=False)
 db.execute(
-    """CREATE TABLE IF NOT EXISTS decisions (
-seq         INTEGER PRIMARY KEY AUTOINCREMENT,
-decision_id TEXT UNIQUE,
-timestamp   TEXT,
-operator_id TEXT,
-action_type TEXT,
-tier        TEXT,
-approved    INTEGER,
-outcome     TEXT,
-payload_hash TEXT,
-prev_hash   TEXT,
-entry_hash  TEXT,
-signature   TEXT
-)"""
-)
-db.execute(
     """CREATE TABLE IF NOT EXISTS handshakes (
 token_id    TEXT PRIMARY KEY,
 operator_id TEXT,
@@ -84,7 +70,9 @@ used        INTEGER DEFAULT 0
 )"""
 )
 db.commit()
-_prev_hash = "GENESIS"
+
+# Decisions go in the unified Decision Ledger (hws_ledger.py), signed with the server key.
+ledger = Ledger(store=MemoryStore(), custody=KeyCustody.from_private_key(crypto._priv))
 
 CONFIDENCE_THRESHOLDS = {
     "T1_LOW": 0.40,
@@ -191,52 +179,24 @@ def ledger_record(
     gate_result: dict[str, Any],
     outcome: str,
 ) -> dict[str, str]:
-    global _prev_hash
     decision_id = str(uuid.uuid4())
     ts = datetime.now(timezone.utc).isoformat()
-    payload_hash = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-
-    canonical = json.dumps(
-        {
-            "decision_id": decision_id,
-            "timestamp": ts,
-            "operator_id": operator_id,
-            "action_type": action_type,
-            "tier": tier,
-            "approved": gate_result["approved"],
-            "outcome": outcome,
-            "payload_hash": payload_hash,
-            "prev_hash": _prev_hash,
-        },
-        sort_keys=True,
-    )
-
-    entry_hash = hashlib.sha256(canonical.encode()).hexdigest()
-    sig = crypto.sign(canonical)
-
-    db.execute(
-        "INSERT INTO decisions VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?)",
-        (
-            decision_id,
-            ts,
-            operator_id,
-            action_type,
-            tier,
-            int(gate_result["approved"]),
-            outcome,
-            payload_hash,
-            _prev_hash,
-            entry_hash,
-            sig,
-        ),
-    )
-    db.commit()
-    _prev_hash = entry_hash
+    record = {
+        "decision_id": decision_id,
+        "timestamp": ts,
+        "operator_id": operator_id,
+        "action_type": action_type,
+        "tier": tier,
+        "approved": bool(gate_result["approved"]),
+        "outcome": outcome,
+        "payload_hash": hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest(),
+    }
+    rec = ledger.append(record, ref=decision_id)
     return {
         "decision_id": decision_id,
         "timestamp": ts,
-        "entry_hash": entry_hash,
-        "signature": sig,
+        "entry_hash": rec.entry_hash,
+        "signature": rec.signature,
     }
 
 
@@ -331,111 +291,50 @@ def governed_action(req: ActionRequest) -> dict[str, Any]:
 
 @app.get("/export/{decision_id}")
 def export_evidence(decision_id: str) -> dict[str, Any]:
-    row = db.execute("SELECT * FROM decisions WHERE decision_id=?", (decision_id,)).fetchone()
-    if not row:
+    rec = ledger.get(decision_id)
+    if rec is None:
         raise HTTPException(404, "Decision not found")
 
-    seq, did, ts, op_id, act, tier, approved, outcome, ph, prev_h, eh, sig = row
-
-    canonical = json.dumps(
-        {
-            "decision_id": did,
-            "timestamp": ts,
-            "operator_id": op_id,
-            "action_type": act,
-            "tier": tier,
-            "approved": bool(approved),
-            "outcome": outcome,
-            "payload_hash": ph,
-            "prev_hash": prev_h,
-        },
-        sort_keys=True,
-    )
-
     return {
-        "evidence_packet": {
-            "decision_id": did,
-            "timestamp": ts,
-            "operator_id": op_id,
-            "action_type": act,
-            "tier": tier,
-            "approved": bool(approved),
-            "outcome": outcome,
-            "payload_hash": ph,
-            "prev_hash": prev_h,
-            "entry_hash": eh,
-            "signature": sig,
-            "public_key_b64": crypto.public_key_b64,
-            "canonical_json": canonical,
-        },
+        "evidence_packet": ledger.proof(ref=decision_id),
         "verification_steps": [
-            "1. Take canonical_json field as bytes",
-            "2. Verify Ed25519 signature using public_key_b64",
-            "3. Compute SHA-256 of canonical_json — must equal entry_hash",
-            "4. Verify prev_hash chain from GENESIS through all prior entries",
+            "1. entry_hash = SHA-256 of canonical JSON {index, prev_hash, payload} in record",
+            "2. Verify the Ed25519 signature over b'hws-ledger/1|' + entry_hash with pubkey_hex",
+            "3. key_id must equal the first 16 hex chars of SHA-256(public key bytes)",
+            "4. Verify prev_hash chain from genesis through all prior entries",
             "Result: cryptographic proof of what decision was made, by whom, when",
         ],
-        "verify_command": f"python verify_evidence.py evidence.json {crypto.public_key_b64}",
+        "verify_command": f"python verify_evidence.py evidence.json {crypto.public_key_hex}",
     }
 
 
 @app.get("/verify")
 def verify_chain() -> dict[str, Any]:
-    rows = db.execute("SELECT * FROM decisions ORDER BY seq").fetchall()
-    results = []
-    prev = "GENESIS"
-    all_valid = True
-
-    for row in rows:
-        seq, did, ts, op_id, act, tier, approved, outcome, ph, prev_h, eh, sig = row
-        canonical = json.dumps(
-            {
-                "decision_id": did,
-                "timestamp": ts,
-                "operator_id": op_id,
-                "action_type": act,
-                "tier": tier,
-                "approved": bool(approved),
-                "outcome": outcome,
-                "payload_hash": ph,
-                "prev_hash": prev_h,
-            },
-            sort_keys=True,
-        )
-
-        chain_ok = prev_h == prev
-        hash_ok = hashlib.sha256(canonical.encode()).hexdigest() == eh
-        sig_ok = crypto.verify(canonical, sig)
-        valid = chain_ok and hash_ok and sig_ok
-        if not valid:
-            all_valid = False
-
-        results.append(
-            {
-                "seq": seq,
-                "decision_id": did[:8] + "...",
-                "chain_intact": chain_ok,
-                "hash_valid": hash_ok,
-                "sig_valid": sig_ok,
-                "overall": valid,
-            }
-        )
-        prev = eh
-
+    results = [
+        {
+            "seq": check.index + 1,
+            "decision_id": (check.ref or "")[:8] + "...",
+            "chain_intact": check.chain_ok,
+            "hash_valid": check.hash_ok,
+            "sig_valid": check.signature_ok,
+            "overall": check.ok,
+        }
+        for check in ledger.iter_checks()
+    ]
+    all_valid = all(r["overall"] for r in results)
     return {
         "chain_integrity": "VERIFIED" if all_valid else "TAMPERED",
         "all_valid": all_valid,
-        "total_entries": len(rows),
+        "total_entries": len(results),
         "entries": results,
     }
 
 
 @app.get("/health")
 def health() -> dict[str, Any]:
-    count = db.execute("SELECT COUNT(*) FROM decisions").fetchone()[0]
     return {
         "status": "operational",
-        "decisions_recorded": count,
-        "prev_hash": _prev_hash[:32] + "...",
+        "decisions_recorded": len(ledger),
+        "prev_hash": ledger.chain_head[:32] + "...",
         "public_key": crypto.public_key_b64[:32] + "...",
     }
