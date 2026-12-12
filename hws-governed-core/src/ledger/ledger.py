@@ -1,40 +1,42 @@
+"""Decision ledger for hws-governed-core, on the repository's unified ledger.
+
+The chain, the per-record Ed25519 signatures and the verification live in
+``hws_ledger.py`` at the repository root. This module keeps the small API the
+governed core uses: ``append(...) -> decision id``, ``verify_chain() -> bool``
+and ``list_all()``.
+"""
+
 from __future__ import annotations
 
-import hashlib
-import json
-import sqlite3
+import sys
 import time
 import uuid
-from typing import Any, Dict, List
+from pathlib import Path
+from typing import Any
+
+try:
+    import hws_ledger
+except ImportError:  # running from a checkout: hws_ledger.py sits at the repository root
+    _repo_root = Path(__file__).resolve().parents[3]
+    if not (_repo_root / "hws_ledger.py").exists():
+        raise ImportError(
+            "hws-governed-core needs hws_ledger.py from the H-W-supreme-Ai- repository root "
+            "on the Python path"
+        ) from None
+    sys.path.insert(0, str(_repo_root))
+    import hws_ledger
 
 
 class DecisionLedger:
-    def __init__(self, db_path: str = "ledger.db") -> None:
-        self.conn = sqlite3.connect(db_path, check_same_thread=False)
-        self.conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS decisions (
-                id TEXT PRIMARY KEY,
-                ts REAL NOT NULL,
-                actor_id TEXT NOT NULL,
-                tenant_id TEXT NOT NULL,
-                action TEXT NOT NULL,
-                tier INTEGER NOT NULL,
-                allowed INTEGER NOT NULL,
-                reason TEXT NOT NULL,
-                metadata_json TEXT NOT NULL,
-                prev_hash TEXT NOT NULL,
-                hash TEXT NOT NULL
-            )
-            """
+    def __init__(self, db_path: str = "ledger.db", key_path: str | None = None) -> None:
+        self._ledger = hws_ledger.Ledger(
+            store=hws_ledger.SQLiteStore(db_path, prefix="core_ledger"),
+            custody=hws_ledger.KeyCustody(key_path),
         )
-        self.conn.commit()
 
-    def _head(self) -> str:
-        row = self.conn.execute(
-            "SELECT hash FROM decisions ORDER BY ts DESC LIMIT 1"
-        ).fetchone()
-        return row[0] if row else "0" * 64
+    @property
+    def ledger(self) -> hws_ledger.Ledger:
+        return self._ledger
 
     def append(
         self,
@@ -44,124 +46,34 @@ class DecisionLedger:
         tier: int,
         allowed: bool,
         reason: str,
-        metadata: Dict[str, Any],
+        metadata: dict[str, Any],
     ) -> str:
         decision_id = str(uuid.uuid4())
-        ts = time.time()
-        prev_hash = self._head()
-
-        canonical = {
+        payload = {
             "id": decision_id,
-            "ts": ts,
+            "ts": time.time(),
             "actor_id": actor_id,
             "tenant_id": tenant_id,
             "action": action,
-            "tier": tier,
-            "allowed": allowed,
+            "tier": int(tier),
+            "allowed": bool(allowed),
             "reason": reason,
             "metadata": metadata,
-            "prev_hash": prev_hash,
         }
-
-        digest = hashlib.sha256(
-            json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest()
-
-        self.conn.execute(
-            """
-            INSERT INTO decisions (
-                id, ts, actor_id, tenant_id, action, tier,
-                allowed, reason, metadata_json, prev_hash, hash
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                decision_id,
-                ts,
-                actor_id,
-                tenant_id,
-                action,
-                tier,
-                int(allowed),
-                reason,
-                json.dumps(metadata, sort_keys=True),
-                prev_hash,
-                digest,
-            ),
-        )
-        self.conn.commit()
+        self._ledger.append(payload, ref=decision_id)
         return decision_id
 
-    def verify_chain(self) -> bool:
-        rows = self.conn.execute(
-            """
-            SELECT id, ts, actor_id, tenant_id, action, tier,
-                   allowed, reason, metadata_json, prev_hash, hash
-            FROM decisions
-            ORDER BY ts ASC
-            """
-        ).fetchall()
+    def verify_chain(self, trusted_pubkeys: dict[str, str] | None = None) -> bool:
+        return bool(self._ledger.verify(trusted_pubkeys)["valid"])
 
-        expected_prev = "0" * 64
-        for row in rows:
-            (
-                decision_id,
-                ts,
-                actor_id,
-                tenant_id,
-                action,
-                tier,
-                allowed,
-                reason,
-                metadata_json,
-                prev_hash,
-                stored_hash,
-            ) = row
-            canonical = {
-                "id": decision_id,
-                "ts": ts,
-                "actor_id": actor_id,
-                "tenant_id": tenant_id,
-                "action": action,
-                "tier": tier,
-                "allowed": bool(allowed),
-                "reason": reason,
-                "metadata": json.loads(metadata_json),
-                "prev_hash": prev_hash,
+    def list_all(self) -> list[dict[str, Any]]:
+        return [
+            {
+                **rec.payload,
+                "prev_hash": rec.prev_hash,
+                "hash": rec.entry_hash,
+                "key_id": rec.key_id,
+                "signature": rec.signature,
             }
-            computed = hashlib.sha256(
-                json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
-            ).hexdigest()
-
-            if prev_hash != expected_prev or computed != stored_hash:
-                return False
-            expected_prev = stored_hash
-        return True
-
-    def list_all(self) -> List[Dict[str, Any]]:
-        rows = self.conn.execute(
-            """
-            SELECT id, ts, actor_id, tenant_id, action, tier,
-                   allowed, reason, metadata_json, prev_hash, hash
-            FROM decisions
-            ORDER BY ts ASC
-            """
-        ).fetchall()
-
-        out = []
-        for row in rows:
-            out.append(
-                {
-                    "id": row[0],
-                    "ts": row[1],
-                    "actor_id": row[2],
-                    "tenant_id": row[3],
-                    "action": row[4],
-                    "tier": row[5],
-                    "allowed": bool(row[6]),
-                    "reason": row[7],
-                    "metadata": json.loads(row[8]),
-                    "prev_hash": row[9],
-                    "hash": row[10],
-                }
-            )
-        return out
+            for rec in self._ledger.records()
+        ]
