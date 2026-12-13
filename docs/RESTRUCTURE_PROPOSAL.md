@@ -130,4 +130,4 @@ Steps 1, 9 and 14 do not depend on anything else and can go first. Step 1 is the
 
 - No file moves, renames or code changes. Those wait for the founder's go-ahead, one step at a time.
 - No changes to the Makefile, `QUICKSTART.md`, `QUICK_REFERENCE.md` or `main.py`, which are being updated separately.
-- No decision on the constitution version (WOS-CONST-3.2 in the master inventory, WOS-CONST-3.5 in the registry).
+- The constitution version is settled as WOS-CONST-3.5 (the registry's supreme authority). Putting the directive text under `constitution/` is not part of this proposal.
