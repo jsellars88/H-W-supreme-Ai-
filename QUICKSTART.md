@@ -6,7 +6,7 @@
 
 ## Prerequisites
 
-- Python 3.9+
+- Python 3.10 or newer (CI runs 3.10, 3.11 and 3.12)
 - pip (Python package manager)
 - Git
 
@@ -44,18 +44,18 @@ python main.py all
 ```
 
 This will:
-- ✅ Run 62 comprehensive tests
+- ✅ Run the A.R.T. test suite
 - ✅ Execute Tornado Scenario (6 decisions)
 - ✅ Execute RescueChain Scenario (7 decisions)
 - ✅ Verify all ledger integrity
 - ✅ Generate `OPERATIONS_REPORT.json`
 
-**Time:** ~2-3 minutes
+**Time:** a few seconds once dependencies are installed
 
 ### Option B: Run Individual Operations
 
 ```bash
-# Run test suite only
+# Run the A.R.T. test suite only
 python main.py test
 
 # Run Tornado scenario
@@ -75,10 +75,10 @@ python main.py verify
 make run-all
 
 # Individual tasks
-make test
+make test          # A.R.T. and kernel test suites, as CI runs them
 make tornado
 make rescuechain
-make verify
+make verify        # exits with an error if a ledger fails verification
 ```
 
 ---
@@ -88,10 +88,10 @@ make verify
 ### Test Suite Output
 
 ```
-test_white_swan_art.py::test_consensus_all_authorize PASSED
-test_white_swan_art.py::test_medic_veto_absolute PASSED
+test_white_swan_art.py::TestConductorGates::test_scout_refuses_low_visibility PASSED
+test_white_swan_art.py::TestConductorGates::test_scout_refuses_high_wind PASSED
 ...
-======================== 62 passed in 1.23s ========================
+============================== 36 passed in 0.11s ==============================
 ```
 
 ### Scenario Output
@@ -114,10 +114,10 @@ Decision 1: Launch Air Recon
 
 ```
 art_tornado_ledger.json: ✓ PASS
-  Reason: Chain integrity verified, signature valid
+  Reason: Ledger integrity verified: chain complete, entries linked, signature valid
 
 rescuechain_ledger.json: ✓ PASS
-  Reason: Chain integrity verified, signature valid
+  Reason: Ledger integrity verified: chain complete, entries linked, signature valid
 ```
 
 ---
@@ -170,7 +170,7 @@ The Medic can **unconditionally refuse** any action to protect casualty safety. 
 ```
 white_swan_art.py          # Governance engine (5 conductors, consensus logic)
 governance_ledger.py       # Hash-chained forensic ledger with Ed25519
-test_white_swan_art.py     # 62 comprehensive tests (all invariants)
+test_white_swan_art.py     # A.R.T. test suite (gates, veto, consensus, commander bounds, ledger tamper checks)
 main.py                    # Unified operations orchestrator
 ```
 
@@ -216,7 +216,7 @@ pytest test_white_swan_art.py -v -s
 ### Run a Specific Test
 
 ```bash
-pytest test_white_swan_art.py::test_medic_veto_absolute -v
+pytest test_white_swan_art.py::TestCommanderAuthority::test_commander_MUST_NOT_override_exercised_veto -v
 ```
 
 ### Clean All Artifacts
@@ -276,5 +276,5 @@ For issues or questions:
 
 ---
 
-**Last Updated:** 2026-07-07  
-**Status:** Production-ready governance engine with cryptographic audit trail.
+**Last Updated:** 2026-12-11  
+**Status:** Prototype governance demo with a cryptographic audit trail, tested in CI. See README.md for the status of each component.

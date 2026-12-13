@@ -209,6 +209,11 @@ def main():
         default="OPERATIONS_REPORT.json",
         help="Output report file (default: OPERATIONS_REPORT.json)"
     )
+    parser.add_argument(
+        "--no-report",
+        action="store_true",
+        help="Do not write the operations report (used by `make verify`)"
+    )
     
     args = parser.parse_args()
     
@@ -225,7 +230,8 @@ def main():
     elif args.operation == "verify":
         success = orchestrator.verify_ledgers()
     
-    orchestrator.generate_report(args.output)
+    if not args.no_report:
+        orchestrator.generate_report(args.output)
     
     sys.exit(0 if success else 1)
 
