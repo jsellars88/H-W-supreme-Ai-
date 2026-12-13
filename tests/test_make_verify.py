@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-FILES = ["main.py", "white_swan_art.py", "governance_ledger.py", "Makefile"]
+FILES = ["main.py", "white_swan_art.py", "governance_ledger.py", "hws_ledger.py", "Makefile"]
 LEDGERS = ["art_tornado_ledger.json", "rescuechain_ledger.json"]
 
 
