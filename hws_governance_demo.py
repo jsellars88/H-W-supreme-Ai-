@@ -1,7 +1,6 @@
 import base64
 import hashlib
 import json
-import sqlite3
 import time
 import uuid
 from dataclasses import dataclass
@@ -10,6 +9,8 @@ from typing import Optional
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+from hws_ledger import KeyCustody, Ledger, SQLiteStore
 
 
 class CryptoCore:
@@ -183,157 +184,77 @@ class RecusaNexus:
 
 
 class ForensicDecisionLedger:
-    """Every decision: signed, chained, verifiable."""
+    """Every decision: signed, chained, verifiable (on the unified ledger in hws_ledger.py)."""
 
     def __init__(self, db_path=":memory:", crypto: CryptoCore = None):
         self.crypto = crypto or CryptoCore()
-        self.conn = sqlite3.connect(db_path, check_same_thread=False)
-        self._init_db()
-        self._prev_hash = "GENESIS"
-
-    def _init_db(self):
-        self.conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS decisions (
-                seq           INTEGER PRIMARY KEY AUTOINCREMENT,
-                decision_id   TEXT UNIQUE NOT NULL,
-                timestamp     TEXT NOT NULL,
-                subject       TEXT NOT NULL,
-                action_tier   TEXT NOT NULL,
-                approved      INTEGER NOT NULL,
-                outcome       TEXT NOT NULL,
-                evidence_hash TEXT NOT NULL,
-                prev_hash     TEXT NOT NULL,
-                entry_hash    TEXT NOT NULL,
-                signature     TEXT NOT NULL
-            )
-            """
+        self._ledger = Ledger(
+            store=SQLiteStore(db_path, prefix="demo_ledger"),
+            custody=KeyCustody.from_private_key(self.crypto._private_key),
         )
-        self.conn.commit()
 
     def record(self, req: DecisionRequest, gate_result: dict, outcome: str) -> dict:
         decision_id = str(uuid.uuid4())
-        timestamp = datetime.now(timezone.utc).isoformat()
-
-        evidence_hash = hashlib.sha256(
-            json.dumps(req.evidence, sort_keys=True).encode()
-        ).hexdigest()
-
-        prev_hash = self._prev_hash
-        canonical = json.dumps(
-            {
-                "decision_id": decision_id,
-                "timestamp": timestamp,
-                "subject": req.subject,
-                "action_tier": req.action_tier,
-                "approved": gate_result["approved"],
-                "outcome": outcome,
-                "evidence_hash": evidence_hash,
-                "prev_hash": prev_hash,
-            },
-            sort_keys=True,
-        )
-
-        entry_hash = hashlib.sha256(canonical.encode()).hexdigest()
-        signature = self.crypto.sign(canonical)
-
-        self.conn.execute(
-            """
-            INSERT INTO decisions VALUES (NULL,?,?,?,?,?,?,?,?,?,?)
-            """,
-            (
-                decision_id,
-                timestamp,
-                req.subject,
-                req.action_tier,
-                int(gate_result["approved"]),
-                outcome,
-                evidence_hash,
-                prev_hash,
-                entry_hash,
-                signature,
-            ),
-        )
-        self.conn.commit()
-        self._prev_hash = entry_hash
-
+        payload = {
+            "decision_id": decision_id,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "subject": req.subject,
+            "action_tier": req.action_tier,
+            "approved": bool(gate_result["approved"]),
+            "outcome": outcome,
+            "evidence_hash": hashlib.sha256(
+                json.dumps(req.evidence, sort_keys=True).encode()
+            ).hexdigest(),
+        }
+        rec = self._ledger.append(payload, ref=decision_id)
         return {
             "decision_id": decision_id,
-            "timestamp": timestamp,
-            "entry_hash": entry_hash,
-            "signature": signature,
-            "prev_hash": prev_hash,
+            "timestamp": payload["timestamp"],
+            "entry_hash": rec.entry_hash,
+            "signature": rec.signature,
+            "prev_hash": rec.prev_hash,
             "public_key": self.crypto.public_key_b64,
+            "public_key_hex": self._ledger.pubkey_hex,
+            "key_id": rec.key_id,
         }
 
     def verify_chain(self) -> dict:
-        rows = self.conn.execute("SELECT * FROM decisions ORDER BY seq").fetchall()
-
         results = []
-        prev = "GENESIS"
-        all_valid = True
-
-        for row in rows:
-            seq, did, ts, subj, tier, approved, outcome, ev_hash, ph, eh, sig = row
-            canonical = json.dumps(
-                {
-                    "decision_id": did,
-                    "timestamp": ts,
-                    "subject": subj,
-                    "action_tier": tier,
-                    "approved": bool(approved),
-                    "outcome": outcome,
-                    "evidence_hash": ev_hash,
-                    "prev_hash": ph,
-                },
-                sort_keys=True,
-            )
-
-            chain_valid = ph == prev
-            sig_valid = self.crypto.verify(canonical, sig)
-            hash_valid = hashlib.sha256(canonical.encode()).hexdigest() == eh
-            valid = chain_valid and sig_valid and hash_valid
-            if not valid:
-                all_valid = False
-
+        for check in self._ledger.iter_checks():
             results.append(
                 {
-                    "seq": seq,
-                    "decision_id": did,
-                    "chain_intact": chain_valid,
-                    "signature_valid": sig_valid,
-                    "hash_valid": hash_valid,
-                    "overall_valid": valid,
+                    "seq": check.index + 1,
+                    "decision_id": check.ref,
+                    "chain_intact": check.chain_ok,
+                    "signature_valid": check.signature_ok,
+                    "hash_valid": check.hash_ok,
+                    "overall_valid": check.ok,
                 }
             )
-            prev = eh
-
-        return {"all_valid": all_valid, "entries": results, "total": len(rows)}
+        return {
+            "all_valid": all(r["overall_valid"] for r in results),
+            "entries": results,
+            "total": len(results),
+        }
 
     def get_proof_bundle(self, decision_id: str) -> Optional[dict]:
-        row = self.conn.execute(
-            "SELECT * FROM decisions WHERE decision_id=?", (decision_id,)
-        ).fetchone()
-        if not row:
+        rec = self._ledger.get(decision_id)
+        if rec is None:
             return None
-
-        seq, did, ts, subj, tier, approved, outcome, ev_hash, ph, eh, sig = row
         return {
-            "decision_id": did,
-            "timestamp": ts,
-            "subject": subj,
-            "action_tier": tier,
-            "approved": bool(approved),
-            "outcome": outcome,
-            "evidence_hash": ev_hash,
-            "entry_hash": eh,
-            "signature": sig,
+            **rec.payload,
+            "entry_hash": rec.entry_hash,
+            "prev_hash": rec.prev_hash,
+            "signature": rec.signature,
             "public_key": self.crypto.public_key_b64,
+            "proof": self._ledger.proof(ref=decision_id),
             "verification_instruction": (
-                "1. Reconstruct canonical JSON from fields above\n"
-                "2. Verify Ed25519 signature against public_key\n"
-                "3. Verify SHA-256 of canonical == entry_hash\n"
-                "4. Verify prev_hash chain from GENESIS → this entry\n"
+                "1. entry_hash = SHA-256 of canonical JSON {index, prev_hash, payload}"
+                " in proof.record\n"
+                "2. Verify the Ed25519 signature over b'hws-ledger/1|' + entry_hash"
+                " with proof.pubkey_hex\n"
+                "3. Verify prev_hash chain from genesis to this entry\n"
+                "Or run: hws_ledger.verify_proof(bundle['proof'])\n"
                 "Result: cryptographically proves what decision was made and when"
             ),
         }

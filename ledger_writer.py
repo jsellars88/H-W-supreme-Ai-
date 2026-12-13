@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ledger_writer.py — Single-Writer Queue for DecisionLedger v0.4."""
+"""ledger_writer.py — Single-writer queue for DecisionLedger (unified ledger in hws_ledger.py)."""
 
 from __future__ import annotations
 
@@ -189,7 +189,10 @@ class LedgerWriter:
 
                 export_id = kwargs.get("__export_proof__")
                 if export_id:
-                    rq.put(ledger.export_proof(export_id))
+                    try:
+                        rq.put(ledger.export_proof(export_id))
+                    except Exception as e:
+                        rq.put(e)
                     continue
 
                 try:

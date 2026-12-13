@@ -36,7 +36,6 @@ Not covered:
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import secrets
@@ -57,6 +56,8 @@ try:
     from nacl.signing import SigningKey, VerifyKey
 except ImportError as exc:
     raise SystemExit("PyNaCl required: pip install pynacl") from exc
+
+from hws_ledger import KeyCustody, Ledger, LedgerRecord, SQLiteStore
 
 
 # ── CONFIG ────────────────────────────────────────────────────────────────────
@@ -159,42 +160,6 @@ class Database:
                 )
                 """
             )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS ledger (
-                    seq             INTEGER PRIMARY KEY AUTOINCREMENT,
-                    record_id       TEXT UNIQUE NOT NULL,
-                    event_type      TEXT NOT NULL,
-                    action_type     TEXT NOT NULL,
-                    action_payload  TEXT NOT NULL,
-                    tier            TEXT NOT NULL,
-                    operator_id     TEXT,
-                    handshake_ids   TEXT,
-                    outcome         TEXT NOT NULL,
-                    refusal_reason  TEXT,
-                    timestamp       TEXT NOT NULL,
-                    prev_hash       TEXT NOT NULL,
-                    record_hash     TEXT NOT NULL UNIQUE,
-                    signature       TEXT NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS chain_head (
-                    id            INTEGER PRIMARY KEY CHECK(id=1),
-                    last_hash     TEXT NOT NULL,
-                    record_count  INTEGER NOT NULL,
-                    updated_at    TEXT NOT NULL
-                )
-                """
-            )
-            row = conn.execute("SELECT 1 FROM chain_head WHERE id=1").fetchone()
-            if not row:
-                conn.execute(
-                    "INSERT INTO chain_head VALUES (1, ?, 0, ?)",
-                    ("0" * 64, now_z()),
-                )
             conn.commit()
 
     def conn(self) -> sqlite3.Connection:
@@ -239,15 +204,39 @@ class LedgerEntry:
     signature: str
 
 
+def _entry_from_record(rec: LedgerRecord) -> LedgerEntry:
+    p = rec.payload
+    return LedgerEntry(
+        record_id=p["record_id"],
+        event_type=p["event_type"],
+        action_type=p["action_type"],
+        action_payload=p["action_payload"],
+        tier=p["tier"],
+        operator_id=p["operator_id"],
+        handshake_ids=p["handshake_ids"],
+        outcome=p["outcome"],
+        refusal_reason=p["refusal_reason"],
+        timestamp=p["timestamp"],
+        prev_hash=rec.prev_hash,
+        record_hash=rec.entry_hash,
+        signature=rec.signature,
+    )
+
+
 class DecisionLedger:
     """
-    Append-only hash-chained evidence store.
-    Chain head is read inside the same transaction as append.
+    Append-only evidence store on the unified Decision Ledger (hws_ledger.py):
+    hash-chained, an Ed25519 signature on every record, and every signature
+    checked by verify_chain(). Records live in the cornerstone_ledger_* tables
+    of the same database; the signing key is the persisted ledger key.
     """
 
     def __init__(self, db: Database):
         self.db = db
         self.signer = SigningAuthority("ledger")
+        custody = KeyCustody.from_seed_hex(self.signer._sk.encode(encoder=HexEncoder))
+        store = SQLiteStore(db.path, prefix="cornerstone_ledger")
+        self._ledger = Ledger(store=store, custody=custody)
 
     def append(
         self,
@@ -260,167 +249,57 @@ class DecisionLedger:
         handshake_ids: Optional[List[str]] = None,
         refusal_reason: Optional[str] = None,
     ) -> LedgerEntry:
-        with self.db.tx() as conn:
-            head = conn.execute(
-                "SELECT last_hash, record_count FROM chain_head WHERE id=1"
-            ).fetchone()
-
-            prev_hash = head["last_hash"]
-            count = head["record_count"]
-
-            record_id = f"rec_{secrets.token_hex(8)}"
-            timestamp = now_z()
-
-            core = {
-                "record_id": record_id,
-                "event_type": event_type,
-                "action_type": action_type,
-                "action_payload": action_payload,
-                "tier": tier,
-                "operator_id": operator_id,
-                "handshake_ids": handshake_ids,
-                "outcome": outcome,
-                "refusal_reason": refusal_reason,
-                "timestamp": timestamp,
-                "prev_hash": prev_hash,
-            }
-
-            record_hash = hashlib.sha256(canonical_json_bytes(core)).hexdigest()
-            signature = self.signer.sign(record_hash.encode("utf-8"))
-
-            conn.execute(
-                """
-                INSERT INTO ledger (
-                    record_id, event_type, action_type, action_payload, tier,
-                    operator_id, handshake_ids, outcome, refusal_reason, timestamp,
-                    prev_hash, record_hash, signature
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    record_id,
-                    event_type,
-                    action_type,
-                    json.dumps(action_payload),
-                    tier,
-                    operator_id,
-                    json.dumps(handshake_ids) if handshake_ids else None,
-                    outcome,
-                    refusal_reason,
-                    timestamp,
-                    prev_hash,
-                    record_hash,
-                    signature,
-                ),
-            )
-
-            conn.execute(
-                "UPDATE chain_head SET last_hash=?, record_count=?, updated_at=? WHERE id=1",
-                (record_hash, count + 1, now_z()),
-            )
-
-        return LedgerEntry(
-            record_id=record_id,
-            event_type=event_type,
-            action_type=action_type,
-            action_payload=action_payload,
-            tier=tier,
-            operator_id=operator_id,
-            handshake_ids=handshake_ids,
-            outcome=outcome,
-            refusal_reason=refusal_reason,
-            timestamp=timestamp,
-            prev_hash=prev_hash,
-            record_hash=record_hash,
-            signature=signature,
-        )
+        record_id = f"rec_{secrets.token_hex(8)}"
+        payload = {
+            "record_id": record_id,
+            "event_type": event_type,
+            "action_type": action_type,
+            "action_payload": action_payload,
+            "tier": tier,
+            "operator_id": operator_id,
+            "handshake_ids": handshake_ids,
+            "outcome": outcome,
+            "refusal_reason": refusal_reason,
+            "timestamp": now_z(),
+        }
+        return _entry_from_record(self._ledger.append(payload, ref=record_id))
 
     def get_chain(self, limit: int = 50) -> List[dict]:
-        rows = self.db.conn().execute(
-            "SELECT * FROM ledger ORDER BY seq DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
-
-        return [
-            {
-                "seq": r["seq"],
-                "record_id": r["record_id"],
-                "event_type": r["event_type"],
-                "action_type": r["action_type"],
-                "tier": r["tier"],
-                "operator_id": r["operator_id"],
-                "outcome": r["outcome"],
-                "refusal_reason": r["refusal_reason"],
-                "timestamp": r["timestamp"],
-                "record_hash": r["record_hash"][:16] + "…",
-                "prev_hash": r["prev_hash"][:16] + "…",
-            }
-            for r in rows
-        ]
+        out = []
+        for rec in self._ledger.records(reverse=True, limit=limit):
+            e = _entry_from_record(rec)
+            out.append(
+                {
+                    "seq": rec.index + 1,
+                    "record_id": e.record_id,
+                    "event_type": e.event_type,
+                    "action_type": e.action_type,
+                    "tier": e.tier,
+                    "operator_id": e.operator_id,
+                    "outcome": e.outcome,
+                    "refusal_reason": e.refusal_reason,
+                    "timestamp": e.timestamp,
+                    "record_hash": e.record_hash[:16] + "…",
+                    "prev_hash": e.prev_hash[:16] + "…",
+                }
+            )
+        return out
 
     def get_record(self, record_id: str) -> Optional[dict]:
-        row = self.db.conn().execute(
-            "SELECT * FROM ledger WHERE record_id=?",
-            (record_id,),
-        ).fetchone()
-        if not row:
-            return None
-
-        return {
-            "record_id": row["record_id"],
-            "event_type": row["event_type"],
-            "action_type": row["action_type"],
-            "action_payload": json.loads(row["action_payload"]),
-            "tier": row["tier"],
-            "operator_id": row["operator_id"],
-            "handshake_ids": json.loads(row["handshake_ids"]) if row["handshake_ids"] else None,
-            "outcome": row["outcome"],
-            "refusal_reason": row["refusal_reason"],
-            "timestamp": row["timestamp"],
-            "prev_hash": row["prev_hash"],
-            "record_hash": row["record_hash"],
-            "signature": row["signature"],
-        }
+        rec = self._ledger.get(record_id)
+        return asdict(_entry_from_record(rec)) if rec else None
 
     def verify_chain(self) -> dict:
-        rows = self.db.conn().execute(
-            "SELECT * FROM ledger ORDER BY seq ASC"
-        ).fetchall()
-
-        if not rows:
-            return {"valid": True, "count": 0, "message": "Empty chain"}
-
-        errors: List[str] = []
-        prev_hash = "0" * 64
-
-        for row in rows:
-            core = {
-                "record_id": row["record_id"],
-                "event_type": row["event_type"],
-                "action_type": row["action_type"],
-                "action_payload": json.loads(row["action_payload"]),
-                "tier": row["tier"],
-                "operator_id": row["operator_id"],
-                "handshake_ids": json.loads(row["handshake_ids"]) if row["handshake_ids"] else None,
-                "outcome": row["outcome"],
-                "refusal_reason": row["refusal_reason"],
-                "timestamp": row["timestamp"],
-                "prev_hash": row["prev_hash"],
-            }
-
-            computed_hash = hashlib.sha256(canonical_json_bytes(core)).hexdigest()
-
-            if row["prev_hash"] != prev_hash:
-                errors.append(f"seq {row['seq']}: chain break (prev_hash mismatch)")
-            if row["record_hash"] != computed_hash:
-                errors.append(f"seq {row['seq']}: hash mismatch — record may be tampered")
-
-            prev_hash = row["record_hash"]
-
+        result = self._ledger.verify()
+        errors = [] if result["valid"] else [result["message"]]
         return {
-            "valid": not errors,
-            "count": len(rows),
+            "valid": result["valid"],
+            "count": result["entry_count"],
+            "signatures_verified": result.get("signatures_verified", 0),
             "errors": errors,
-            "message": "Chain intact" if not errors else "CHAIN INTEGRITY FAILURE",
+            "message": ("Chain intact" if result["entry_count"] else "Empty chain")
+            if result["valid"]
+            else "CHAIN INTEGRITY FAILURE",
         }
 
 
