@@ -21,6 +21,8 @@ Every item carries one of four labels. The label describes **this repository's c
 | **Planned** | A software idea with no code in this repo yet. It could be built with ordinary engineering. |
 | **Research** | A physical, scientific, medical or long-horizon idea. It needs feasibility work, hardware, regulation or science before any code would mean much. |
 
+**Constitutional authority.** This map follows **WOS-CONST-3.5**, the supreme authority named in `constitution/WOS-REG-1.3.json`. The text of the directive itself, including the Amendment 3.4 and 3.5 entries, is not in this repo yet; the registry is the only in-repo source for 3.5.
+
 Where `constitution/WOS-REG-1.3.json` gives an evidence level (E0 concept, E1 simulation, E2 internal implementation and tests, E2.5 AI-executed clean reproduction, E3 independent human reproduction, E4 pilot, E5 production), it is quoted. Nothing in this repo is above E2.5, and no item here is promoted to VALIDATED on the strength of documentation alone.
 
 Where the inventory does not say which plane an idea belongs to, the plane shown is a **proposed placement** and is marked *(proposed)*.
@@ -204,9 +206,9 @@ OmniBots, Omni-Scout, rescue hardware, the construction printer, OmniEnergy, geo
 
 ## Things to reconcile
 
-These are differences found while building this map. None is changed by this document.
+These are differences found while building this map. None is changed by this document, except that the constitution version is now settled as WOS-CONST-3.5.
 
-1. **Constitution version.** The master inventory names the kernel constitution **WOS-CONST-3.2**. The registry in `constitution/WOS-REG-1.3.json` names **WOS-CONST-3.5** as supreme authority (frozen July 4, 2026).
+1. **Constitution text.** This map cites **WOS-CONST-3.5**, as the registry does. The directive text is not in this repo, and no copy of the Amendment 3.4 or 3.5 entries was found; the master inventory still names WOS-CONST-3.2. Adding the 3.5 directive (with its amendment log) under `constitution/` would let readers check every rule the registry cites.
 2. **VALIDATED planes.** The registry lists Planes III, VII and VIII as VALIDATED; the inventory's own rule is not to promote anything to VALIDATED on documentation alone.
 3. **Files the registry cites that are not in this repo:** `art_command.py`, `rescuechain.py`, `independent_verify.py`, `transition_conductor.py`, `omni_scout_decision_ledger.json` and `stress_report.json`. The Plane IV promotion and part of the E2.5 claim rest on them.
 4. **Public claims.** `posts.json` and `data/posts.json` include lines such as "Live system. Bots on the ground, logic in the cloud, revenue in motion", and `manifest.json` calls the app "the most advanced AI assistant ever built". Registry open finding F-6 already flags public positioning as the highest-priority documentation debt.
@@ -216,4 +218,4 @@ These are differences found while building this map. None is changed by this doc
 ⬡ **Holmes & Watson Supreme AI™**
 One ecosystem. One constitution. Collective advancement.
 
-*Map date: December 11, 2026. Statuses reflect the code and tests on `main` at that date.*
+*Map date: December 11, 2026 (constitution version set December 13, 2026). Statuses reflect the code and tests on `main` at that date.*
