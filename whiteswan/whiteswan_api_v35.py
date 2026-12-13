@@ -29,9 +29,10 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 # ── Import v3.5 kernel (which includes v3.4) ─────────────────────────
-# These imports must exist in your project.
-import kernel_v34 as k34
+# Both come from inside the whiteswan package, so the installed package works
+# without the repository root on sys.path.
 from whiteswan import kernel_v35 as k35
+from whiteswan import whiteswan_governance_kernel_v3_4 as k34
 
 # ── Configuration ────────────────────────────────────────────────────
 

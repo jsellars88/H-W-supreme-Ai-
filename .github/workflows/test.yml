@@ -34,6 +34,14 @@ jobs:
       run: |
         pytest tests -v --tb=short
 
+    - name: Check the installed package loads the v3.5 kernel
+      run: |
+        python -m pip install build
+        python -m build --wheel --outdir dist
+        python -m venv /tmp/wsvenv
+        /tmp/wsvenv/bin/pip install dist/*.whl
+        cd /tmp && /tmp/wsvenv/bin/python -c "from whiteswan import kernel_v35, whiteswan_api_v35; k = kernel_v35.WhiteSwanKernel35(key_file='/tmp/ws35.key'); assert k.check_invariants()['all_invariants_hold']; k.close(); print('installed whiteswan package loads the v3.5 kernel and API')"
+
     - name: Run Tornado Scenario
       run: |
         python white_swan_art.py

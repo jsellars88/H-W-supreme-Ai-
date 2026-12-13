@@ -20,7 +20,7 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 from typing import Any
 
-import kernel_v34 as k34
+from whiteswan import whiteswan_governance_kernel_v3_4 as k34
 
 # ── Schema version ───────────────────────────────────────────────────
 
