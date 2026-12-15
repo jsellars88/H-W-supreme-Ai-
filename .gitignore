@@ -150,3 +150,7 @@ outputs/
 
 # Node (if used)
 node_modules/
+
+# Benchmark runs (benchmarks/results/baseline.json is committed on purpose)
+benchmarks/results/latest.json
+benchmarks/results/quick.json
