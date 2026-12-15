@@ -1,4 +1,4 @@
-.PHONY: help install test tornado rescuechain verify lint clean run run-all config
+.PHONY: help install test tornado rescuechain verify lint clean run run-all config bench bench-quick
 
 help:
 	@echo "White Swan A.R.T. — Autonomous Rescue Taskforce Governance"
@@ -12,6 +12,8 @@ help:
 	@echo "  make rescuechain      Run RescueChain scenario with 7 decisions"
 	@echo "  make verify           Verify both mission ledgers (fails if one is invalid)"
 	@echo "  make lint             Run code style checks (flake8, black, isort)"
+	@echo "  make bench            Benchmark the kernel and Decision Ledger (see docs/BENCHMARKS.md)"
+	@echo "  make bench-quick      Fast benchmark smoke run"
 	@echo "  make clean            Remove artifacts (*.pyc, __pycache__, ledgers)"
 	@echo "  make run-all          Run all scenarios and verify (legacy)"
 	@echo ""
@@ -57,6 +59,13 @@ verify:
 	@echo "Verifying mission ledger integrity..."
 	python main.py verify --no-report
 	@echo "✓ Verification complete"
+
+bench:
+	@echo "Benchmarking the WhiteSwan kernel and Decision Ledger..."
+	python -m benchmarks --compare benchmarks/results/baseline.json
+
+bench-quick:
+	python -m benchmarks --profile quick --out benchmarks/results/quick.json
 
 lint:
 	@echo "Running code style checks..."
