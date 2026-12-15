@@ -10,7 +10,7 @@ From the repository root, with the requirements installed (`make install`):
 
 ```
 make bench          # full run, compared with benchmarks/results/baseline.json
-make bench-quick    # fast smoke run, about a minute
+make bench-quick    # fast smoke run, under a minute
 python -m benchmarks --only kernel.authorize      # one group of cases
 python -m benchmarks --compare path/to/older.json # compare with any earlier run
 ```
@@ -35,8 +35,10 @@ suite, so a case that starts measuring an error path fails CI.
   authorization consumes, happens outside the timer.
 - Each round runs warm-up operations that are thrown away, then the timed
   operations, each timed alone with `time.perf_counter_ns`.
-- The full profile runs 5 rounds of 200 operations (20 warm-up). Heavy cases,
-  which pass over a whole prefilled store, run 5 rounds of 10.
+- The full profile runs 10 rounds of 200 operations (10 warm-up). Heavy cases,
+  which pass over a whole prefilled store, run 10 rounds of 10. Authorization
+  cases stop at 50 decisions a round, because each decision makes the next one
+  slower (see below).
 - The first timed result of each case is checked (an authorization must come
   back ALLOW, a verification must pass), so a case can't quietly time a refusal.
 - The report gives the median and p95 per operation, operations per second
@@ -82,5 +84,52 @@ suite, so a case that starts measuring an error path fails CI.
 
 ## First results
 
-See `benchmarks/results/baseline.json` for the committed baseline and the
-machine it ran on.
+Run on 2026-12-15 with the full profile, kernel and ledger code as on
+main at 984951b (this branch adds only the benchmark files). Machine: a shared
+cloud VM, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, Linux 6.18.44-fc-v1782, Python 3.13.18,
+PyNaCl 1.6.2, cryptography 50.0.1. The raw numbers are in
+`benchmarks/results/baseline.json`.
+
+| Case | Median | p95 | Ops/s |
+| --- | --- | --- | --- |
+| `kernel.issue.t1` | 1.25 ms | 1.92 ms | 802 |
+| `kernel.issue.t3` | 1.18 ms | 1.87 ms | 848 |
+| `kernel.authorize.t1` | 3.24 ms | 5.86 ms | 308 |
+| `kernel.authorize.t3` | 2.97 ms | 4.98 ms | 337 |
+| `kernel.authorize.t4_dual` | 5.74 ms | 9.73 ms | 174 |
+| `kernel.authorize.deny_no_handshake` | 1.51 ms | 2.22 ms | 663 |
+| `kernel.authorize.t1.vault_1000` | 22.32 ms | 37.94 ms | 45 |
+| `kernel.authorize.t1.vault_10000` | 178.64 ms | 272.11 ms | 6 |
+| `kernel35.check_invariants` | 376 µs | 565 µs | 2,658 |
+| `ledger.record` | 348 µs | 555 µs | 2,870 |
+| `ledger.verify_chain.1000` | 144.10 ms | 225.68 ms | 7 |
+| `ledger.verify_chain.1000.pinned` | 147.20 ms | 213.16 ms | 7 |
+| `ledger.export_proof` | 210 µs | 313 µs | 4,764 |
+
+### What stands out
+
+- **Each decision gets slower as the audit history grows.** `MGI.authorize()`
+  calls `governance_health()`, which runs `GuardianVaultX.verify_chain()` twice,
+  and `export_attestation_bundle()`, which runs it once more. Each pass re-hashes
+  every entry in the in-memory audit vault, so an authorization costs about
+  3 ms on a fresh kernel, about 22 ms with 1,000 entries and about 180 ms with
+  10,000. Each issue and authorize adds about two entries, so a kernel slows
+  down steadily over its life until it restarts. Caching the verified prefix of
+  the chain would fix it; this PR only measures it.
+- **T4 costs about twice T1**, as expected from verifying two handshakes.
+- **The refusal path is cheaper than an ALLOW** (about 1.5 ms) because it
+  verifies no handshake, but it still reads governance health, so it slows with
+  history too.
+- **Decision Ledger writes run at about 2,000 to 3,000 a second** on one writer.
+  A full verification of 1,000 records takes about 150 ms, or about 150 µs a
+  record, and pinning the key costs about the same.
+
+### How far to trust these numbers
+
+Two back-to-back full runs on the same VM differed by up to 40% on some cases,
+and the round spread is 20% to 60%. The VM shares its CPU and disk, and every
+kernel and ledger call commits to SQLite. On this machine, read the numbers as
+the right order of magnitude and only trust changes bigger than about 50%,
+like the history-growth effect above. For finer comparisons, run `make bench`
+twice on a quiet dedicated machine, commit its results as the baseline, and
+compare against that.
