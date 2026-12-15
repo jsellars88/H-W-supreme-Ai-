@@ -32,6 +32,13 @@ from whiteswan.kernel_v35 import WhiteSwanKernel35
 from .harness import Case
 
 ISSUES_PER_OPERATOR = 100  # stays under the kernel's 120 per key per minute
+
+# MGI.authorize() re-verifies the whole in-memory audit chain (three passes per
+# decision), and each issue + authorize adds about two entries to that chain.
+# Authorization cases therefore cap a round at 50 decisions, so the chain stays
+# under about 150 entries and the fresh-kernel numbers aren't mixed with growth.
+# The vault_* cases measure the growth on purpose.
+AUTHORIZE_OPS_PER_ROUND = 50
 VAULT_SIZES = (1_000, 10_000)
 
 MODEL_CTX = k34.ModelContext(
@@ -126,6 +133,7 @@ def _authorize_case(
         teardown=close_kernel,
         check=_expect("ALLOW"),
         heavy=heavy,
+        max_ops=AUTHORIZE_OPS_PER_ROUND,
     )
 
 
@@ -188,6 +196,7 @@ def cases() -> list[Case]:
             ),
             teardown=close_kernel,
             check=_expect("ALLOW"),
+            max_ops=AUTHORIZE_OPS_PER_ROUND,
         ),
         Case(
             name="kernel.authorize.deny_no_handshake",
@@ -197,6 +206,7 @@ def cases() -> list[Case]:
             op=lambda s, nonce: s.mgi.authorize(scope_t1, nonce),
             teardown=close_kernel,
             check=_expect("DENY"),
+            max_ops=AUTHORIZE_OPS_PER_ROUND,
         ),
     ]
     for size in VAULT_SIZES:

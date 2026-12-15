@@ -21,7 +21,7 @@ from .harness import REPO_ROOT, Result, machine_info, run_case
 
 PROFILES = {
     # rounds, ops per round, warm-up ops, ops for heavy cases, warm-up for heavy cases
-    "full": {"rounds": 5, "ops": 200, "warmup": 20, "heavy_ops": 10, "heavy_warmup": 2},
+    "full": {"rounds": 10, "ops": 200, "warmup": 10, "heavy_ops": 10, "heavy_warmup": 2},
     "quick": {"rounds": 2, "ops": 30, "warmup": 5, "heavy_ops": 3, "heavy_warmup": 1},
 }
 
@@ -109,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
     results = []
     for case in selected:
         ops = profile["heavy_ops"] if case.heavy else profile["ops"]
+        if case.max_ops:
+            ops = min(ops, case.max_ops)
         warmup = profile["heavy_warmup"] if case.heavy else profile["warmup"]
         print(f"  running {case.name} ...", file=sys.stderr, flush=True)
         results.append(run_case(case, rounds=profile["rounds"], ops=ops, warmup=warmup))

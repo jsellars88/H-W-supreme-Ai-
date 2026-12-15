@@ -45,6 +45,8 @@ class Case:
     """Called once on the first timed result, to prove the op did the real work."""
     heavy: bool = False
     """Slow cases (whole-chain passes) run fewer operations per round."""
+    max_ops: int | None = None
+    """Cap on timed operations per round, for cases whose cost grows as a round goes on."""
 
 
 @dataclass
