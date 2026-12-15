@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>WhiteSwan OS v3.5 — GSN Assurance Case</title>
+<title>White Swan OS | A.R.T. Rescue Governance Simulation</title>
 <style>
   :root {
     --bg: #0a0e1a;
@@ -139,16 +139,48 @@
     .node { max-width: 100%; }
     .detail-panel { width: 100%; }
   }
+
+  .review-main { width: min(100% - 32px, 960px); margin: 0 auto; padding: clamp(28px, 7vw, 76px) 0 44px; }
+  .proof-card { padding: clamp(20px, 5vw, 44px); background: var(--surface); border: 1px solid #385170; border-radius: 16px; }
+  .proof-tag { font-size: 12px; font-weight: 700; letter-spacing: .12em; color: #93c5fd; margin-bottom: 12px; }
+  .proof-card h1 { font-size: clamp(28px, 5.7vw, 46px); line-height: 1.08; }
+  .proof-card p { max-width: 66ch; margin-top: 14px; line-height: 1.6; }
+  .scope-note, .archive-note { color: var(--text2); }
+  .proof-links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 16px; }
+  .proof-links a { color: #93c5fd; text-underline-offset: .2em; padding: 7px 0; }
+  .assurance-archive { margin-top: 24px; border: 1px solid #385170; border-radius: 12px; }
+  .assurance-archive summary { cursor: pointer; padding: 16px; font-weight: 700; }
+  .assurance-archive .header { display: block; padding: 18px; }
+  .assurance-archive .header h2 { font-size: 18px; }
+  .archive-note { margin-top: 8px; line-height: 1.55; }
+  .assurance-archive .stats-bar, .assurance-archive .legend { flex-wrap: wrap; gap: 12px 20px; padding: 14px 18px; }
+  .assurance-archive .legend { position: static; }
+  .assurance-archive .canvas { padding: 18px; }
+  .detail-panel .archive-note { margin-bottom: 14px; }
 </style>
 </head>
 <body>
 
+<main class="review-main">
+  <section class="proof-card" aria-labelledby="proof-title">
+    <p class="proof-tag">WHITE SWAN OS · SOFTWARE SIMULATION</p>
+    <h1 id="proof-title">A.R.T. rescue governance simulation</h1>
+    <p>One small piece of a bigger project. In this rescue scenario, a safety veto can block a proposed action even if the incident commander approves it. The demo records the decision in a signed log you can verify.</p>
+    <p class="scope-note">The units are simulated. No physical robots or live rescue deployment. The demo does not establish field performance or safety across all operating conditions.</p>
+    <div class="proof-links">
+      <a href="https://github.com/jsellars88/H-W-supreme-Ai-/blob/984951ba3bb9db9eed4d9e91a5150549d41894a2/README.md#white-swan-art--autonomous-rescue-taskforce-governance">See what the demo does</a>
+      <a href="https://github.com/jsellars88/H-W-supreme-Ai-/blob/984951ba3bb9db9eed4d9e91a5150549d41894a2/README.md#running-art">Run the demo and verify the log</a>
+    </div>
+  </section>
+
+  <details class="assurance-archive" id="assurance-archive">
+    <summary>February 2026 assurance case (archive)</summary>
 <div class="header">
   <div>
-    <h1><span>WhiteSwan OS v3.5</span> — GSN Assurance Case</h1>
-    <div class="meta">HWS-GSN-AC-2026-001 | Holmes & Watson Supreme AI | February 2026</div>
+    <h2>White Swan OS v3.5: historical assurance case</h2>
+    <div class="meta">HWS-GSN-AC-2026-001 | Holmes &amp; Watson Supreme AI | February 2026</div>
+    <p class="archive-note">The statements and evidence references below come from the February snapshot. They are retained for history and are not evidence of current release coverage, independent validation, or safety in all operating conditions.</p>
   </div>
-  <div class="badge">57/57 EVIDENCE VERIFIED</div>
 </div>
 
 <div class="stats-bar">
@@ -158,13 +190,13 @@
   <div class="stat"><div class="val">8</div><div class="lbl">Invariants</div></div>
   <div class="stat"><div class="val">70</div><div class="lbl">Tests</div></div>
   <div class="stat"><div class="val">11</div><div class="lbl">Subsystems</div></div>
-  <div class="stat"><div class="val">100%</div><div class="lbl">Coverage</div></div>
 </div>
 
 <div class="canvas" id="canvas"></div>
 
 <div class="detail-panel" id="detail">
-  <button class="close" onclick="closeDetail()">&times;</button>
+  <button class="close" type="button" aria-label="Close archived claim details" onclick="closeDetail()">&times;</button>
+  <p class="archive-note">February 2026 archive. Recorded claims and statuses were not revalidated for the current release.</p>
   <div id="detail-content"></div>
 </div>
 
@@ -176,11 +208,13 @@
   <div class="legend-item"><div class="legend-swatch" style="background:var(--assump-border)"></div>Assumption</div>
 </div>
 
+  </details>
+</main>
 <script>
 const data = {
   g0: {
-    type: "goal", id: "G0", title: "System-Level Safety Claim",
-    text: "WhiteSwan OS prevents unauthorized, unaccountable, or irreversible AI action under all operational conditions.",
+    type: "goal", id: "G0", title: "Archived System-Level Safety Claim",
+    text: "February 2026 claim: White Swan OS would prevent unauthorized, unaccountable, or irreversible AI action within the proposed scope. This was an assurance argument, not a demonstrated guarantee across operating conditions.",
     detail: "Scope: All AI operations governed by WhiteSwan OS, across all federated kernels, all operator tiers (T1-T4), all model providers, all geofence jurisdictions.\n\nDecomposed via S1 (Invariant Argument) and S2 (Operational Completeness).",
     children: ["s1", "s2"],
     context: ["c1", "c2", "c3", "a1", "a2", "j1"]
@@ -382,7 +416,7 @@ function levelHTML(label, ids) {
     html += `<div class="id">${n.id}</div>`;
     if (n.title) html += `<div class="text" style="font-weight:600;margin-bottom:4px">${n.title}</div>`;
     html += `<div class="text">${n.text}</div>`;
-    if (n.evidence) html += `<div class="status">${n.evidence.length} evidence ✓</div>`;
+    if (n.evidence) html += `<div class="status">${n.evidence.length} references</div>`;
     html += `</div>`;
   }
   html += `</div></div>`;
@@ -404,7 +438,7 @@ function showDetail(id) {
     html += `<div class="field"><div class="field-label">Evidence (${n.evidence.length} items)</div></div>`;
     for (const e of n.evidence) {
       html += `<div class="evidence-item">
-        <div style="display:flex;justify-content:space-between"><span class="eid">${e.id}</span><span class="estatus">${e.status}</span></div>
+        <div style="display:flex;justify-content:space-between"><span class="eid">${e.id}</span><span class="estatus">Archive: ${e.status}</span></div>
         <div class="edesc">${e.desc}</div>
         <div class="esrc">Source: ${e.src}</div>
       </div>`;
@@ -419,6 +453,7 @@ function closeDetail() {
 }
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
+document.getElementById('assurance-archive').addEventListener('toggle', e => { if (!e.currentTarget.open) closeDetail(); });
 renderCanvas();
 </script>
 </body>
