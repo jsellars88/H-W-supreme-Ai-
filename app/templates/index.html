@@ -172,6 +172,13 @@
   .how-more summary { cursor: pointer; padding: 14px 0; font-weight: 700; color: #93c5fd; }
   .how-more[open] { padding-bottom: 16px; }
   .how-more p { margin-top: 10px; }
+  .top-links { display: flex; justify-content: center; margin: -8px 0 clamp(20px, 5vw, 32px); }
+  .top-links a { color: #93c5fd; text-underline-offset: .2em; padding: 8px 4px; font-weight: 600; }
+  .contact-card { margin-top: 24px; padding: clamp(20px, 5vw, 44px); background: var(--surface); border: 1px solid #385170; border-radius: 16px; scroll-margin-top: 16px; }
+  .contact-card h2 { font-size: clamp(24px, 4.8vw, 36px); line-height: 1.1; }
+  .contact-card p { max-width: 66ch; margin-top: 14px; line-height: 1.6; }
+  .contact-button { display: inline-block; margin-top: 18px; padding: 12px 18px; border-radius: 10px; background: #1e3a5f; border: 1px solid var(--goal-border); color: #e2e8f0; font-weight: 700; text-decoration: none; }
+  .contact-button:hover, .contact-button:focus-visible { background: #24466f; }
 </style>
 </head>
 <body>
@@ -180,6 +187,9 @@
   <header class="brand">
     <img src="{{ url_for('static', filename='hws-logo.webp') }}" width="640" height="508" alt="Holmes &amp; Watson Supreme AI Ecosystem">
   </header>
+  <nav class="top-links" aria-label="Page links">
+    <a href="#contact">Interested in a pilot? Get in touch</a>
+  </nav>
   <section class="how-card" id="how-it-works" aria-labelledby="how-title">
     <p class="proof-tag">WHITE SWAN OS · HOW IT WORKS</p>
     <h1 id="how-title">How WhiteSwan OS works</h1>
@@ -290,6 +300,14 @@
 </div>
 
   </details>
+
+  <section class="contact-card" id="contact" aria-labelledby="contact-title">
+    <p class="proof-tag">HOLMES &amp; WATSON SUPREME AI · CONTACT</p>
+    <h2 id="contact-title">Get in touch</h2>
+    <p>Holmes &amp; Watson Supreme AI (H&amp;WS) is the company building WhiteSwan OS, governance software that checks and records what AI systems do. WhiteSwan OS is in development.</p>
+    <p>Interested in a pilot? Reach out on LinkedIn.</p>
+    <a class="contact-button" href="https://www.linkedin.com/in/jake-sellars-739b49374" target="_blank" rel="noopener noreferrer">Message Jake Sellars on LinkedIn</a>
+  </section>
 </main>
 <script>
 const data = {
