@@ -108,14 +108,16 @@ PyNaCl 1.6.2, cryptography 50.0.1. The raw numbers are in
 
 ### What stands out
 
-- **Each decision gets slower as the audit history grows.** `MGI.authorize()`
-  calls `governance_health()`, which runs `GuardianVaultX.verify_chain()` twice,
-  and `export_attestation_bundle()`, which runs it once more. Each pass re-hashes
-  every entry in the in-memory audit vault, so an authorization costs about
-  3 ms on a fresh kernel, about 22 ms with 1,000 entries and about 180 ms with
-  10,000. Each issue and authorize adds about two entries, so a kernel slows
-  down steadily over its life until it restarts. Caching the verified prefix of
-  the chain would fix it; this PR only measures it.
+- **Each decision gets slower as the audit history grows.** In this baseline,
+  `MGI.authorize()` called `governance_health()`, which ran
+  `GuardianVaultX.verify_chain()` twice, and `export_attestation_bundle()`,
+  which ran it once more (twice more for T4). Each pass re-hashes every entry
+  in the in-memory audit vault, so an authorization cost about 3 ms on a fresh
+  kernel, about 22 ms with 1,000 entries and about 180 ms with 10,000. Each
+  issue and authorize adds about two entries, so a kernel slows down steadily
+  over its life until it restarts. Since Dec 16 a decision runs one full pass
+  instead (see "Audit chain checks per decision" below); the cost still grows
+  with history, but about three times more slowly.
 - **T4 costs about twice T1**, as expected from verifying two handshakes.
 - **The refusal path is cheaper than an ALLOW** (about 1.5 ms) because it
   verifies no handshake, but it still reads governance health, so it slows with
@@ -133,3 +135,29 @@ the right order of magnitude and only trust changes bigger than about 50%,
 like the history-growth effect above. For finer comparisons, run `make bench`
 twice on a quiet dedicated machine, commit its results as the baseline, and
 compare against that.
+
+## Audit chain checks per decision
+
+Every `MGI.authorize()` decision, ALLOW or DENY, now walks the audit chain
+exactly once. `governance_health()` runs one pass and reports it in both `ok`
+and `audit.chain_ok`. On the ALLOW path that health read runs right after the
+handshakes are verified and logged, and every evidence bundle reports the same
+result, so the one pass covers every entry the old per-bundle passes checked.
+An edit to any stored vault entry still shows up as `chain_ok: false` in the
+next decision. `tests/test_audit_chain_checks.py` pins the pass count and the
+tamper case.
+
+Before and after on one machine (Dec 16, simulated HMAC signer on both runs,
+since the chain walk is SHA-256 only; noisy shared VM, medians):
+
+| Case | Before | After | Change |
+| --- | --- | --- | --- |
+| `kernel.authorize.t1` | 2.03 ms | 1.41 ms | -30% |
+| `kernel.authorize.t4_dual` | 3.46 ms | 1.67 ms | -52% |
+| `kernel.authorize.deny_no_handshake` | 883 µs | 637 µs | -28% |
+| `kernel.authorize.t1.vault_1000` | 14.75 ms | 5.63 ms | -62% |
+| `kernel.authorize.t1.vault_10000` | 124.88 ms | 41.59 ms | -67% |
+
+`benchmarks/results/baseline.json` is still the Dec 15 Ed25519 run, so
+`make bench` against it mixes this change with machine and signer differences.
+
