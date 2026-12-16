@@ -10,9 +10,16 @@ Env vars:
 WS_API_KEYS               comma-separated API keys
 WS_REQUIRE_AUTH_READONLY  if "1", read endpoints also need key
 WS_DB_FILE                SQLite path (default :memory:)
-WS_KEY_FILE               Ed25519 key path
+WS_KEY_FILE               kernel key file, used when WS_KERNEL_SIGNING_KEY is unset
+                          (default .ws35_key; must be mode 600 or 400)
+WS_KERNEL_SIGNING_KEY     kernel Ed25519 seed, 32 bytes as hex or base64 (use this in production)
+WS_KERNEL_PUBKEY          optional pinned kernel public key (hex); startup fails on a mismatch
+WS_ENV                    "production" refuses to start without a configured key, without
+                          PyNaCl, or with WS_DEV_EXPOSE_KEYS set
 WS_SEAL_INTERVAL          vault seal interval (default 100)
 WS_DEV_EXPOSE_KEYS         if "1", return private keys ONCE on operator register (NOT for prod)
+
+See docs/KEY_CUSTODY.md.
 """
 
 from __future__ import annotations
@@ -95,6 +102,8 @@ async def lifespan(app: FastAPI):
     API_KEYS = {k.strip() for k in raw.split(",") if k.strip()}
     REQUIRE_AUTH_READONLY = os.environ.get("WS_REQUIRE_AUTH_READONLY") == "1"
     DEV_EXPOSE_KEYS = os.environ.get("WS_DEV_EXPOSE_KEYS") == "1"
+    if DEV_EXPOSE_KEYS and k34.is_production():
+        raise k34.KernelKeyError("WS_DEV_EXPOSE_KEYS must not be set in production")
 
     db = os.environ.get("WS_DB_FILE", ":memory:")
     kf = os.environ.get("WS_KEY_FILE", ".ws35_key")
