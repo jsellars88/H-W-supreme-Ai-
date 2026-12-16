@@ -103,14 +103,17 @@ class SigningAuthority:
 
     def _load_or_create(self) -> None:
         if self.private_key_path.exists():
+            # Keep the private key readable by its owner only.
+            if os.stat(self.private_key_path).st_mode & 0o077:
+                os.chmod(self.private_key_path, 0o600)
             priv_hex = self.private_key_path.read_text(encoding="utf-8").strip()
             self._sk = SigningKey(priv_hex, encoder=HexEncoder)
         else:
             self._sk = SigningKey.generate()
-            self.private_key_path.write_text(
-                self._sk.encode(encoder=HexEncoder).decode("utf-8"),
-                encoding="utf-8",
-            )
+            # Create the file already restricted, so the key is never readable by others.
+            fd = os.open(self.private_key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(self._sk.encode(encoder=HexEncoder).decode("utf-8"))
 
         self._vk = self._sk.verify_key
         self.public_key_hex = self._vk.encode(encoder=HexEncoder).decode("utf-8")

@@ -12,12 +12,16 @@ Adds on top of your v3.4:
 
 from __future__ import annotations
 
+import base64
+import binascii
 import copy
 import datetime
 import hashlib
 import json
+import os
 import secrets
 import sqlite3
+import stat
 import threading
 from collections import defaultdict
 from collections.abc import Callable
@@ -1272,22 +1276,138 @@ class Handshake:
 # =============================================================================
 
 
+class KernelKeyError(RuntimeError):
+    """The kernel signing key is missing, unsafe, or does not match the pinned key."""
+
+
+# Environment variables read by KernelKeyManager.
+ENV_KERNEL_SIGNING_KEY = "WS_KERNEL_SIGNING_KEY"  # 32-byte seed, hex (64 chars) or base64
+ENV_KERNEL_PUBKEY = "WS_KERNEL_PUBKEY"  # optional pinned public key, hex
+ENV_MODE = "WS_ENV"  # "production" turns on the strict checks below
+_PRODUCTION_VALUES = {"prod", "production"}
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def is_production(environ: dict | None = None) -> bool:
+    env = os.environ if environ is None else environ
+    return env.get(ENV_MODE, "").strip().lower() in _PRODUCTION_VALUES
+
+
+def _decode_seed(raw: str, source: str) -> bytes:
+    """Decode a 32-byte signing seed given as hex or base64."""
+    value = raw.strip()
+    try:
+        if len(value) == 64:
+            seed = bytes.fromhex(value)
+        else:
+            seed = base64.b64decode(value, validate=True)
+    except (ValueError, binascii.Error):
+        raise KernelKeyError(f"{source} is not a valid hex or base64 key") from None
+    if len(seed) != 32:
+        raise KernelKeyError(f"{source} must hold exactly 32 bytes, got {len(seed)}")
+    return seed
+
+
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
 class KernelKeyManager:
-    def __init__(self, key_file: str):
+    """Loads the kernel's signing key.
+
+    Where the key comes from, in order:
+
+    1. ``WS_KERNEL_SIGNING_KEY``: the 32-byte seed as hex or base64. Use this on
+       a host such as Render, where it is kept as a secret environment variable
+       and never sits next to the code.
+    2. ``key_file``: a file holding the hex seed. It must be mode 600 or 400.
+
+    Development (the default) keeps the old behaviour: when neither exists, a
+    new key is generated and written to ``key_file``, created with mode 600.
+    A key file with looser permissions is tightened to 600.
+
+    Production (``WS_ENV=production``) refuses to start when:
+
+    - no key is configured (it never generates one),
+    - PyNaCl is missing (the fallback signer's "public" key is its secret),
+    - the key file is inside the code directory or has loose permissions.
+
+    In either mode, if ``WS_KERNEL_PUBKEY`` is set, the loaded key must match
+    it, so a swapped key stops the kernel instead of signing a new history.
+    """
+
+    def __init__(self, key_file: str, environ: dict | None = None):
         self.key_file = Path(key_file)
+        self._environ = environ
         self._sk: SigningKey | None = None
         self._vk: VerifyKey | None = None
         self._kid: str | None = None
+        self.source: str = ""
+
+    def _env(self) -> dict:
+        return os.environ if self._environ is None else self._environ
+
+    def _load_seed(self, production: bool) -> bytes:
+        env = self._env()
+        raw = env.get(ENV_KERNEL_SIGNING_KEY, "")
+        if raw.strip():
+            self.source = "env"
+            return _decode_seed(raw, ENV_KERNEL_SIGNING_KEY)
+
+        path = self.key_file
+        if production and _is_within(path, _REPO_ROOT):
+            raise KernelKeyError(
+                f"Refusing to use kernel key file {path} inside the code directory "
+                f"in production. Set {ENV_KERNEL_SIGNING_KEY} instead."
+            )
+
+        if path.exists():
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+            if mode & 0o077:
+                if production:
+                    raise KernelKeyError(
+                        f"Kernel key file {path} has permissions {mode:o}; "
+                        "it must be 600 or 400."
+                    )
+                os.chmod(path, 0o600)
+            self.source = "file"
+            return _decode_seed(path.read_text(), f"kernel key file {path}")
+
+        if production:
+            raise KernelKeyError(
+                f"No kernel signing key: set {ENV_KERNEL_SIGNING_KEY}. "
+                "Production never generates a key on its own."
+            )
+
+        seed = secrets.token_bytes(32)
+        # Create the file already restricted, so the key is never readable by others.
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(seed.hex())
+        self.source = "generated"
+        return seed
 
     def initialize(self, vault: GuardianVaultX):
-        if self.key_file.exists():
-            self._sk = SigningKey(bytes.fromhex(self.key_file.read_text().strip()))
-        else:
-            self._sk = SigningKey.generate()
-            self.key_file.write_text(self._sk.encode(encoder=HexEncoder).decode())
+        production = is_production(self._env())
+        if production and CRYPTO_BACKEND != "pynacl":
+            raise KernelKeyError(
+                "PyNaCl is required in production: without it the kernel's "
+                "signatures are not real public-key signatures."
+            )
+        self._sk = SigningKey(self._load_seed(production))
         self._vk = self._sk.verify_key
         self._kid = hashlib.sha256(self._vk.encode()).hexdigest()[:16]
-        vault.log("KERNEL", "KEY_READY", key_id=self._kid)
+
+        pinned = self._env().get(ENV_KERNEL_PUBKEY, "").strip().lower()
+        if pinned and pinned != self._vk.encode(encoder=HexEncoder).decode().lower():
+            raise KernelKeyError(
+                f"Kernel key does not match {ENV_KERNEL_PUBKEY} (loaded key id {self._kid})."
+            )
+        vault.log("KERNEL", "KEY_READY", key_id=self._kid, source=self.source)
 
     @property
     def key_id(self) -> str:
@@ -1295,7 +1415,11 @@ class KernelKeyManager:
 
     @property
     def pubkey_hex(self) -> str:
-        return self._vk.encode(encoder=HexEncoder).decode() if self._vk else ""
+        # Without PyNaCl the fallback verify key is the secret itself, so it is
+        # never published.
+        if not self._vk or CRYPTO_BACKEND != "pynacl":
+            return ""
+        return self._vk.encode(encoder=HexEncoder).decode()
 
     @property
     def verify_key(self) -> VerifyKey:
