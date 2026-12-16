@@ -33,11 +33,11 @@ from .harness import Case
 
 ISSUES_PER_OPERATOR = 100  # stays under the kernel's 120 per key per minute
 
-# MGI.authorize() re-verifies the whole in-memory audit chain (one pass per
-# decision), and each issue + authorize adds about two entries to that chain.
-# Authorization cases therefore cap a round at 50 decisions, so the chain stays
-# under about 150 entries and the fresh-kernel numbers aren't mixed with growth.
-# The vault_* cases measure the growth on purpose.
+# MGI.authorize() checks only the audit entries added since the last verified
+# head, so decisions no longer slow down as the chain grows. Authorization
+# cases still cap a round at 50 decisions, so results stay comparable with the
+# Dec 15 baseline. The vault_* cases check that history size doesn't matter,
+# and kernel.vault.verify_chain.10000 times the full check that still walks it.
 AUTHORIZE_OPS_PER_ROUND = 50
 VAULT_SIZES = (1_000, 10_000)
 
@@ -113,6 +113,11 @@ def _expect(outcome: str):
 def _expect_handshake(hs: k34.Handshake) -> None:
     if not hs.kernel_sig or not hs.operator_sig:
         raise AssertionError("handshake was not signed")
+
+
+def _expect_true(result: bool) -> None:
+    if result is not True:
+        raise AssertionError(f"expected True, got {result!r}")
 
 
 def _expect_invariants(result: dict) -> None:
@@ -219,6 +224,17 @@ def cases() -> list[Case]:
                 heavy=size >= 10_000,
             )
         )
+    result.append(
+        Case(
+            name="kernel.vault.verify_chain.10000",
+            description="GuardianVaultX.verify_chain(): full pass over 10,000 entries and their signed seals",
+            setup=lambda: new_kernel(10_000),
+            op=lambda s, _: s.kernel.vault.verify_chain(),
+            teardown=close_kernel,
+            check=_expect_true,
+            heavy=True,
+        )
+    )
     result.append(
         Case(
             name="kernel35.check_invariants",
