@@ -33,7 +33,7 @@ from .harness import Case
 
 ISSUES_PER_OPERATOR = 100  # stays under the kernel's 120 per key per minute
 
-# MGI.authorize() re-verifies the whole in-memory audit chain (three passes per
+# MGI.authorize() re-verifies the whole in-memory audit chain (one pass per
 # decision), and each issue + authorize adds about two entries to that chain.
 # Authorization cases therefore cap a round at 50 decisions, so the chain stays
 # under about 150 entries and the fresh-kernel numbers aren't mixed with growth.

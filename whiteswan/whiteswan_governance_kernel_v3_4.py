@@ -1778,11 +1778,11 @@ class Governor:
         replay_count = self.db.replay_count()
         sat = int((replay_count / max(1, self.replay_window)) * 100)
         self.telemetry.set_gauge("replay_saturation_pct", sat)
+        # One full pass over the audit chain per health read. Both "ok" and
+        # "audit.chain_ok" report this same pass.
+        chain_ok = self.vault.verify_chain()
         return {
-            "ok": self.db.integrity_check()
-            and th.ok
-            and not sas_active
-            and self.vault.verify_chain(),
+            "ok": self.db.integrity_check() and th.ok and not sas_active and chain_ok,
             "kernel": {
                 "key_id": self._km.key_id,
                 "pubkey_hex": self._km.pubkey_hex,
@@ -1798,14 +1798,24 @@ class Governor:
                 "saturation_pct": sat,
             },
             "audit": {
-                "chain_ok": self.vault.verify_chain(),
+                "chain_ok": chain_ok,
                 "seals": len(self.vault.export_seals()),
             },
             "telemetry": self.telemetry.export_dict(),
         }
 
-    def export_attestation_bundle(self, token_id: str) -> dict[str, Any]:
+    def export_attestation_bundle(
+        self, token_id: str, vault_chain_ok: bool | None = None
+    ) -> dict[str, Any]:
+        """Evidence bundle for one handshake.
+
+        ``vault_chain_ok`` lets a caller that has just run a full chain check
+        pass its result in, so the chain isn't walked again. Left as None, the
+        bundle runs its own full check.
+        """
         caps = self.db.list_capsules(token_id)
+        if vault_chain_ok is None:
+            vault_chain_ok = self.vault.verify_chain()
         return {
             "id": token_id,
             "kernel_key_id": self._km.key_id,
@@ -1813,7 +1823,7 @@ class Governor:
             "policy_version": self._policy_version,
             "schema": SCHEMA_VERSION,
             "capsules": caps,
-            "vault_chain_ok": self.vault.verify_chain(),
+            "vault_chain_ok": vault_chain_ok,
             "seals": self.vault.export_seals()[-3:],
         }
 
@@ -1907,17 +1917,22 @@ class MGI:
             evidence = {}
             if tier == ActionTier.T4_IRREVERSIBLE and t4_requires_dual:
                 hs1, hs2 = self.gov.require_dual_handshake(scope, nonce)
-                evidence["handshakes"] = [
-                    self.gov.export_attestation_bundle(hs1.token_id),
-                    self.gov.export_attestation_bundle(hs2.token_id),
-                ]
-                issuers = [hs1.issuer_name, hs2.issuer_name]
+                handshakes = [hs1, hs2]
             else:
                 hs = self.gov.require_handshake(scope, nonce, expected_context=expected_context)
-                evidence["handshakes"] = [self.gov.export_attestation_bundle(hs.token_id)]
-                issuers = [hs.issuer_name]
+                handshakes = [hs]
+            issuers = [h.issuer_name for h in handshakes]
 
+            # One full audit-chain pass per decision. The health read runs it
+            # after the handshakes are verified and logged, so it covers every
+            # entry the evidence bundles would have checked, and the bundles
+            # report that same result.
             health = self.gov.governance_health()
+            chain_ok = health["audit"]["chain_ok"]
+            evidence["handshakes"] = [
+                self.gov.export_attestation_bundle(h.token_id, vault_chain_ok=chain_ok)
+                for h in handshakes
+            ]
             env = {
                 "schema": SCHEMA_VERSION,
                 "kind": "GOVERNANCE_ENVELOPE_V2",
