@@ -180,7 +180,7 @@ def attestation(request: Request):
         "kernel_pubkey_hex": gov.kernel_pubkey_hex,
         "policy_version": getattr(gov, "_policy_version", ""),
         "sas_active": gov.sas_active,
-        "vault_entries": len(ker.vault.export()),
+        "vault_entries": len(ker.vault),
         "boot_attestation": mba.export() if mba else None,
         "attestation_hash": mba.last_attestation_hash() if mba else None,
     }
@@ -204,8 +204,7 @@ def telemetry_prom(request: Request):
 def vault_tail(request: Request, n: int = 20):
     _check_auth(request, write=False)
     ker = _require_kernel()
-    entries = ker.vault.export()
-    return entries[-n:]
+    return ker.vault.tail(n)
 
 
 @app.get("/v1/vault/chain/verify")
@@ -213,7 +212,7 @@ def vault_chain_verify(request: Request):
     _check_auth(request, write=False)
     ker = _require_kernel()
     ok = ker.vault.verify_chain()
-    return {"chain_verified": ok, "entries": len(ker.vault.export())}
+    return {"chain_verified": ok, "entries": len(ker.vault)}
 
 
 @app.get("/v1/seals")

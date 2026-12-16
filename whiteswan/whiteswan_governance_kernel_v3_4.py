@@ -12,6 +12,7 @@ Adds on top of your v3.4:
 
 from __future__ import annotations
 
+import copy
 import datetime
 import hashlib
 import json
@@ -408,76 +409,223 @@ class AuditSeal:
 
 
 class GuardianVaultX:
+    """Append-only, hash-chained audit log with signed checkpoints (seals).
+
+    Integrity is checked two ways:
+
+    * ``verify_new_entries()`` checks only the entries added since the last
+      verified head: each one must link to the previous hash and re-hash to
+      its stored hash. Its cost depends on how many entries are new, not on
+      how long the history is, so it runs on every decision.
+    * ``verify_chain()`` walks the whole history and also checks every seal:
+      the seals must cover the history from entry 0 without gaps, each seal's
+      segment must re-hash to the sealed hash, and, once a kernel key is
+      attached, each seal's signature must verify. An edit that re-computes
+      every later hash still fails here, because the signature covers the
+      original entries. It runs at boot, on the chain-verify endpoint, in the
+      invariant check and for remote attestation.
+
+    A seal is created every ``seal_interval`` entries once a kernel key is
+    attached, so at most that many of the newest entries are protected by
+    hashes alone. Entries are handed out as copies, so a caller can't edit
+    stored history through a returned entry.
+    """
+
     def __init__(self, seal_interval: int = DEFAULT_SEAL_INTERVAL):
+        if seal_interval < 1:
+            raise ValueError("seal_interval must be at least 1")
         self._entries: list[dict[str, Any]] = []
         self._prev_hash: str = "0" * 64
         self._seals: list[AuditSeal] = []
         self._seal_interval = seal_interval
         self._last_sealed_seq = -1
+        self._sign_hex: Callable[[bytes], str] | None = None
+        self._verify_sig: Callable[[bytes, str], bool] | None = None
+        self._sealing = False
+        self._lock = threading.RLock()
+        # Incremental verification state: entries [0, _verified_count) have
+        # been checked, and _verified_head is the hash of the last of them.
+        self._verified_count = 0
+        self._verified_head = "0" * 64
+        self._tamper_detected = False
+
+    # ── Kernel key ───────────────────────────────────────────────────
+
+    def attach_kernel_key(
+        self,
+        sign_hex: Callable[[bytes], str],
+        verify_sig: Callable[[bytes, str], bool],
+    ) -> None:
+        """Let the vault sign seals as it fills and check seal signatures."""
+        with self._lock:
+            self._sign_hex = sign_hex
+            self._verify_sig = verify_sig
+            if self.should_seal():
+                self.create_seal(sign_hex)
+
+    @property
+    def seal_interval(self) -> int:
+        return self._seal_interval
+
+    # ── Writing ──────────────────────────────────────────────────────
 
     def log(self, stream: str, event: str, **details) -> dict[str, Any]:
-        entry = {
-            "seq": len(self._entries),
-            "ts": now_z(),
-            "stream": stream,
-            "event": event,
-            "details": details,
-            "prev_hash": self._prev_hash,
-        }
-        entry_json = _json_canon(entry)
-        entry["hash"] = hashlib.sha256(entry_json.encode()).hexdigest()
-        self._entries.append(entry)
-        self._prev_hash = entry["hash"]
-        return entry
+        with self._lock:
+            entry = {
+                "seq": len(self._entries),
+                "ts": now_z(),
+                "stream": stream,
+                "event": event,
+                "details": copy.deepcopy(details),
+                "prev_hash": self._prev_hash,
+            }
+            entry_json = _json_canon(entry)
+            entry["hash"] = hashlib.sha256(entry_json.encode()).hexdigest()
+            self._entries.append(entry)
+            self._prev_hash = entry["hash"]
+            if self._sign_hex is not None and not self._sealing and self.should_seal():
+                self.create_seal(self._sign_hex)
+            return copy.deepcopy(entry)
+
+    # ── Verification ─────────────────────────────────────────────────
+
+    @staticmethod
+    def _entry_ok(entry: dict[str, Any], prev_hash: str) -> bool:
+        if entry.get("prev_hash") != prev_hash:
+            return False
+        check = {k: v for k, v in entry.items() if k != "hash"}
+        return hashlib.sha256(_json_canon(check).encode()).hexdigest() == entry.get("hash")
+
+    @property
+    def verified_entries(self) -> int:
+        """How many entries, from the start, have passed verification."""
+        return self._verified_count
+
+    @property
+    def tamper_detected(self) -> bool:
+        return self._tamper_detected
+
+    def verify_new_entries(self) -> bool:
+        """Check only the entries added since the last verified head.
+
+        Returns False, and keeps returning False, once any check has found
+        the history broken. A full ``verify_chain()`` pass that succeeds is
+        the only thing that clears that.
+        """
+        with self._lock:
+            if self._tamper_detected:
+                return False
+            n = len(self._entries)
+            prev_hash = self._verified_head
+            for i in range(self._verified_count, n):
+                entry = self._entries[i]
+                if entry.get("seq") != i or not self._entry_ok(entry, prev_hash):
+                    self._tamper_detected = True
+                    return False
+                prev_hash = entry["hash"]
+            self._verified_count = n
+            self._verified_head = prev_hash
+            return True
+
+    @staticmethod
+    def _seal_payload(seal: AuditSeal) -> bytes:
+        return _json_canon(
+            {
+                "schema": SCHEMA_VERSION,
+                "kind": "AUDIT_SEAL",
+                "seq_start": seal.seq_start,
+                "seq_end": seal.seq_end,
+                "entries_hash": seal.entries_hash,
+                "sealed_at": seal.sealed_at,
+            }
+        ).encode()
+
+    def _seals_ok(self) -> bool:
+        entries = self._entries
+        expected_start = 0
+        sealed_at_pos: dict[int, str] = {}
+        for seal in self._seals:
+            if seal.seq_start != expected_start or seal.seq_end < seal.seq_start:
+                return False
+            if seal.seq_end >= len(entries):
+                return False
+            segment = entries[seal.seq_start : seal.seq_end + 1]
+            if sha256_bytes(_json_canon(segment).encode()) != seal.entries_hash:
+                return False
+            if self._verify_sig is not None and not self._verify_sig(
+                self._seal_payload(seal), seal.kernel_sig
+            ):
+                return False
+            sealed_at_pos[seal.seq_end + 1] = seal.seal_id
+            expected_start = seal.seq_end + 1
+        if expected_start != self._last_sealed_seq + 1:
+            return False
+        # Every SEAL_CREATED entry must sit right after the seal it names, so
+        # dropping a seal from the list is caught too.
+        for i, entry in enumerate(entries):
+            if entry.get("stream") == "VAULT" and entry.get("event") == "SEAL_CREATED":
+                if sealed_at_pos.pop(i, None) != entry.get("details", {}).get("seal_id"):
+                    return False
+        return all(pos >= len(entries) for pos in sealed_at_pos)
 
     def verify_chain(self) -> bool:
-        prev_hash = "0" * 64
-        for entry in self._entries:
-            if entry.get("prev_hash") != prev_hash:
-                return False
-            check = {k: v for k, v in entry.items() if k != "hash"}
-            check["prev_hash"] = prev_hash
-            if hashlib.sha256(_json_canon(check).encode()).hexdigest() != entry.get("hash"):
-                return False
-            prev_hash = entry["hash"]
-        return True
+        """Full check: every entry's links and hashes, plus every seal."""
+        with self._lock:
+            n = len(self._entries)
+            prev_hash = "0" * 64
+            ok = True
+            for i in range(n):
+                entry = self._entries[i]
+                if entry.get("seq") != i or not self._entry_ok(entry, prev_hash):
+                    ok = False
+                    break
+                prev_hash = entry["hash"]
+            if ok:
+                ok = self._seals_ok()
+            if ok:
+                self._verified_count = n
+                self._verified_head = prev_hash
+                self._tamper_detected = False
+            else:
+                self._tamper_detected = True
+            return ok
+
+    # ── Seals ────────────────────────────────────────────────────────
 
     def should_seal(self) -> bool:
         return len(self._entries) - self._last_sealed_seq - 1 >= self._seal_interval
 
     def create_seal(self, kernel_sign_hex: Callable[[bytes], str]) -> AuditSeal | None:
-        seq_start = self._last_sealed_seq + 1
-        seq_end = len(self._entries) - 1
-        if seq_end < seq_start:
-            return None
-        segment = self._entries[seq_start : seq_end + 1]
-        entries_hash = sha256_bytes(_json_canon(segment).encode())
-
-        seal_payload = _json_canon(
-            {
-                "schema": SCHEMA_VERSION,
-                "kind": "AUDIT_SEAL",
-                "seq_start": seq_start,
-                "seq_end": seq_end,
-                "entries_hash": entries_hash,
-                "sealed_at": now_z(),
-            }
-        ).encode()
-
-        seal = AuditSeal(
-            seal_id=secrets.token_hex(8),
-            seq_start=seq_start,
-            seq_end=seq_end,
-            entries_hash=entries_hash,
-            sealed_at=now_z(),
-            kernel_sig=kernel_sign_hex(seal_payload),
-        )
-        self._seals.append(seal)
-        self._last_sealed_seq = seq_end
-        self.log(
-            "VAULT", "SEAL_CREATED", seal_id=seal.seal_id, seq_start=seq_start, seq_end=seq_end
-        )
-        return seal
+        with self._lock:
+            seq_start = self._last_sealed_seq + 1
+            seq_end = len(self._entries) - 1
+            if seq_end < seq_start:
+                return None
+            segment = self._entries[seq_start : seq_end + 1]
+            seal = AuditSeal(
+                seal_id=secrets.token_hex(8),
+                seq_start=seq_start,
+                seq_end=seq_end,
+                entries_hash=sha256_bytes(_json_canon(segment).encode()),
+                sealed_at=now_z(),
+                kernel_sig="",
+            )
+            # Sign exactly the sealed_at that is stored, so the seal verifies.
+            seal.kernel_sig = kernel_sign_hex(self._seal_payload(seal))
+            self._seals.append(seal)
+            self._last_sealed_seq = seq_end
+            self._sealing = True
+            try:
+                self.log(
+                    "VAULT",
+                    "SEAL_CREATED",
+                    seal_id=seal.seal_id,
+                    seq_start=seq_start,
+                    seq_end=seq_end,
+                )
+            finally:
+                self._sealing = False
+            return seal
 
     def add_witness_signature(self, seal_id: str, witness_id: str, signature: str) -> bool:
         for seal in self._seals:
@@ -488,13 +636,19 @@ class GuardianVaultX:
         return False
 
     def export(self) -> list[dict[str, Any]]:
-        return list(self._entries)
+        with self._lock:
+            return copy.deepcopy(self._entries)
 
     def export_seals(self) -> list[dict[str, Any]]:
-        return [asdict(s) for s in self._seals]
+        with self._lock:
+            return [asdict(s) for s in self._seals]
 
     def tail(self, n: int = 50) -> list[dict[str, Any]]:
-        return self._entries[-n:]
+        with self._lock:
+            return copy.deepcopy(self._entries[-n:]) if n > 0 else []
+
+    def __len__(self) -> int:
+        return len(self._entries)
 
 
 # =============================================================================
@@ -1150,6 +1304,13 @@ class KernelKeyManager:
     def sign_hex(self, msg: bytes) -> str:
         return self._sk.sign(msg).signature.hex()
 
+    def verify_hex(self, msg: bytes, sig_hex: str) -> bool:
+        try:
+            self._vk.verify(msg, bytes.fromhex(sig_hex))
+            return True
+        except Exception:
+            return False
+
 
 # =============================================================================
 # GOVERNOR
@@ -1179,6 +1340,9 @@ class Governor:
 
         self._km = KernelKeyManager(key_file)
         self._km.initialize(vault)
+        # The vault signs a seal every seal_interval entries with the kernel
+        # key, and the full chain check verifies those signatures.
+        self.vault.attach_kernel_key(self._km.sign_hex, self._km.verify_hex)
 
         self._sas_active, self._sas_reason = self.db.get_sas()
         pv = self.db.get_meta("policy_version")
@@ -1772,15 +1936,25 @@ class Governor:
         )
         return valid[0], valid[1]
 
-    def governance_health(self) -> dict[str, Any]:
+    def governance_health(self, full_chain_check: bool = False) -> dict[str, Any]:
+        """Kernel health, including the audit chain.
+
+        By default the audit chain check covers only entries added since the
+        last verified head (see GuardianVaultX.verify_new_entries), so its cost
+        doesn't grow with history. ``full_chain_check=True`` walks the whole
+        chain and verifies every seal signature instead.
+        """
         th = self.time.health()
         sas_active, sas_reason = self.db.get_sas()
         replay_count = self.db.replay_count()
         sat = int((replay_count / max(1, self.replay_window)) * 100)
         self.telemetry.set_gauge("replay_saturation_pct", sat)
-        # One full pass over the audit chain per health read. Both "ok" and
-        # "audit.chain_ok" report this same pass.
-        chain_ok = self.vault.verify_chain()
+        # One audit chain check per health read. Both "ok" and
+        # "audit.chain_ok" report this same check.
+        if full_chain_check:
+            chain_ok = self.vault.verify_chain()
+        else:
+            chain_ok = self.vault.verify_new_entries()
         return {
             "ok": self.db.integrity_check() and th.ok and not sas_active and chain_ok,
             "kernel": {
@@ -1799,7 +1973,10 @@ class Governor:
             },
             "audit": {
                 "chain_ok": chain_ok,
+                "check": "full" if full_chain_check else "incremental",
+                "verified_entries": self.vault.verified_entries,
                 "seals": len(self.vault.export_seals()),
+                "seal_interval": self.vault.seal_interval,
             },
             "telemetry": self.telemetry.export_dict(),
         }
@@ -1837,7 +2014,7 @@ class Governor:
         return self.vault.export_seals()
 
     def remote_attestation_bundle(self) -> dict[str, Any]:
-        health = self.governance_health()
+        health = self.governance_health(full_chain_check=True)
         payload = {
             "schema": SCHEMA_VERSION,
             "kind": "REMOTE_ATTESTATION",
@@ -1923,10 +2100,12 @@ class MGI:
                 handshakes = [hs]
             issuers = [h.issuer_name for h in handshakes]
 
-            # One full audit-chain pass per decision. The health read runs it
-            # after the handshakes are verified and logged, so it covers every
-            # entry the evidence bundles would have checked, and the bundles
-            # report that same result.
+            # One audit-chain check per decision: the entries added since the
+            # last verified head. The health read runs it after the handshakes
+            # are verified and logged, and the evidence bundles report that
+            # same result. The full walk with seal signatures runs at boot, on
+            # the chain-verify endpoint, in the invariant check and for remote
+            # attestation.
             health = self.gov.governance_health()
             chain_ok = health["audit"]["chain_ok"]
             evidence["handshakes"] = [
