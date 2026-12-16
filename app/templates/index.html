@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>White Swan OS | A.R.T. Rescue Governance Simulation</title>
+<link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}" sizes="any">
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon-32.png') }}" sizes="32x32">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
 <style>
   :root {
     --bg: #0a0e1a;
@@ -141,6 +144,8 @@
   }
 
   .review-main { width: min(100% - 32px, 960px); margin: 0 auto; padding: clamp(28px, 7vw, 76px) 0 44px; }
+  .brand { display: flex; justify-content: center; margin-bottom: clamp(20px, 5vw, 36px); }
+  .brand img { display: block; width: min(100%, 320px); height: auto; border-radius: 14px; }
   .proof-card { padding: clamp(20px, 5vw, 44px); background: var(--surface); border: 1px solid #385170; border-radius: 16px; }
   .proof-tag { font-size: 12px; font-weight: 700; letter-spacing: .12em; color: #93c5fd; margin-bottom: 12px; }
   .proof-card h1 { font-size: clamp(28px, 5.7vw, 46px); line-height: 1.08; }
@@ -162,6 +167,9 @@
 <body>
 
 <main class="review-main">
+  <header class="brand">
+    <img src="{{ url_for('static', filename='hws-logo.webp') }}" width="640" height="508" alt="Holmes &amp; Watson Supreme AI Ecosystem">
+  </header>
   <section class="proof-card" aria-labelledby="proof-title">
     <p class="proof-tag">WHITE SWAN OS · SOFTWARE SIMULATION</p>
     <h1 id="proof-title">A.R.T. rescue governance simulation</h1>
