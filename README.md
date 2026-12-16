@@ -19,6 +19,7 @@ Each part is labelled with where it stands today. "Tested" means it has automate
 | Governance kernel v3.5 (adds HSM key custody and measured boot on top of v3.4) | `whiteswan/kernel_v35.py` | In development. The other v3.5 subsystems are planned, not built |
 | WhiteSwan OS HTTP API (FastAPI) | `whiteswan/whiteswan_api_v35.py`, `app_v35.py` | In development, tested |
 | Decision Ledger v0.4 (SQLite, Ed25519 signature on every record, chain verification checks every signature, optional pinned public keys) | `decision_ledger.py`, `ledger_writer.py` | In development, tested in CI |
+| Agent Gateway: an AI agent's tool calls go through a policy (allow, hold for signed approvals, refuse), Safe Arrest, and the signed Decision Ledger. Adapters for OpenAI, Anthropic and MCP tool calls ([guide](docs/AGENT_GATEWAY.md)) | `hws_gateway.py`, `examples/agent_gateway_demo.py` | In development, tested in CI |
 | Optional Sigstore Rekor anchoring for ledger records | `rekor_anchor.py` | In development, tested in offline mode |
 | Governed execution core (gateway, identity stub, kernel, ledger) | `hws-governed-core/` | In development, has its own tests ([README](hws-governed-core/README.md)) |
 | Cornerstone governance gate | `cornerstone.py`, `cornerstone_server.py` | Reference implementation, not production |
