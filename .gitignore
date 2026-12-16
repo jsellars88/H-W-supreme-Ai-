@@ -126,6 +126,7 @@ dmypy.json
 demo_ledger.json
 art_*_ledger.json
 rescuechain_ledger.json
+agent_evidence.json
 art_tornado_ledger.json
 *.key
 ledger_private.key

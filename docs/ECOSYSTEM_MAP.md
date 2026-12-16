@@ -152,6 +152,7 @@ These are the interconnected systems that would run on WhiteSwan OS. Connections
 | **White Swan A.R.T.** (Autonomous Rescue Team) | **Built** (software prototype) | Five-unit consensus with Medic veto, bounded commander, sealed ledgers, two scenarios, 36 tests in CI, evidence package `WOS-EVID-ART-001`. Registry E2.5 for the tornado scenario. Rescue hardware: Research. |
 | AI insurability (governed execution, Loss Surface Model) | Planned | The governance core is the technical basis for this thesis; no Loss Surface Model code. "We don't insure AI. We make AI insurable." is a thesis to prove with evidence. |
 | Governed execution path | In development | `hws-governed-core/`: gateway, identity stub, its own small kernel and ledger, three tests. Not yet on the main kernel. |
+| Agent Gateway (governed AI agent tool calls) | In development | `hws_gateway.py`: policy (allow, hold for signed approvals, refuse), Safe Arrest from the kernel `Governor`, every step in the Decision Ledger; adapters for OpenAI, Anthropic and MCP tool calls; tested in CI ([guide](AGENT_GATEWAY.md)). |
 | OmniLogistics | Planned | — |
 | OmniFinance | Planned | — |
 | Earth-2 Nexus (planetary digital twin) | Planned | — |
