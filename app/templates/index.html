@@ -162,6 +162,16 @@
   .assurance-archive .legend { position: static; }
   .assurance-archive .canvas { padding: 18px; }
   .detail-panel .archive-note { margin-bottom: 14px; }
+  .how-card { padding: clamp(20px, 5vw, 44px); background: var(--surface); border: 1px solid #385170; border-radius: 16px; margin-bottom: 24px; }
+  .how-card h1 { font-size: clamp(28px, 5.7vw, 46px); line-height: 1.08; }
+  .how-card h2 { font-size: 20px; margin-top: 28px; }
+  .how-card p { max-width: 66ch; margin-top: 14px; line-height: 1.6; }
+  .how-steps, .how-more ul { margin: 16px 0 0 1.3em; line-height: 1.6; max-width: 66ch; }
+  .how-steps li, .how-more li { margin-top: 8px; padding-left: 4px; }
+  .how-more { margin-top: 16px; border: 1px solid var(--border); border-radius: 12px; padding: 0 16px; }
+  .how-more summary { cursor: pointer; padding: 14px 0; font-weight: 700; color: #93c5fd; }
+  .how-more[open] { padding-bottom: 16px; }
+  .how-more p { margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -170,6 +180,69 @@
   <header class="brand">
     <img src="{{ url_for('static', filename='hws-logo.webp') }}" width="640" height="508" alt="Holmes &amp; Watson Supreme AI Ecosystem">
   </header>
+  <section class="how-card" id="how-it-works" aria-labelledby="how-title">
+    <p class="proof-tag">WHITE SWAN OS · HOW IT WORKS</p>
+    <h1 id="how-title">How WhiteSwan OS works</h1>
+    <p>WhiteSwan OS is a governance kernel: software that sits between an AI system and the actions it wants to take. The AI asks before it acts, the kernel answers yes or no, and every answer is signed and written down so it can be checked later. The A.R.T. rescue simulation further down this page is one demo built on top of it.</p>
+
+    <ol class="how-steps">
+      <li><strong>The AI asks.</strong> A request names the kind of action, such as sensing, raising an alert or a medical step.</li>
+      <li><strong>A person approves.</strong> A registered operator signs a short-lived approval for that one action. The kernel countersigns it.</li>
+      <li><strong>The kernel decides.</strong> It checks the action's risk level and runs every check below. If any check fails, or anything goes wrong, the answer is no.</li>
+      <li><strong>The decision is signed.</strong> The kernel signs every decision, yes or no, with its own Ed25519 key and stores it. A refusal records its reason.</li>
+      <li><strong>The audit log records it.</strong> Each entry is linked to the one before it by a hash, and every 100 entries the kernel signs a checkpoint.</li>
+      <li><strong>The record is checked.</strong> New entries are checked on every decision. The whole log, with every checkpoint signature, is checked at startup and on request.</li>
+    </ol>
+
+    <h2>Safe Arrest</h2>
+    <p>Safe Arrest is the kernel's stop. An operator can switch it on, and the kernel switches it on by itself if its database or clock fails a check, or if the audit log fails the check at startup. While it is on, every action is refused and outstanding approvals are cancelled.</p>
+    <p>Lifting an emergency stop takes signed approval from more than half of the registered trustees. The kernel checks each signature against that trustee's key on file, and refuses to start the process if no trustees are registered.</p>
+
+    <details class="how-more">
+      <summary>The risk levels</summary>
+      <p>Every kind of action has a fixed risk level. The higher the level, the more proof it needs.</p>
+      <ul>
+        <li><strong>Level 1, safe:</strong> sensing and moving around.</li>
+        <li><strong>Level 2, escalation:</strong> raising alerts and exporting data.</li>
+        <li><strong>Level 3, intervention:</strong> medical steps, defensive force, diagnosis, handing authority to someone else, and recovering from Safe Arrest.</li>
+        <li><strong>Level 4, irreversible:</strong> lethal force and permanent medical steps. These need approvals from two different operators.</li>
+      </ul>
+      <p>Level 0 is reserved for the kernel itself. Each operator session has a highest level it may approve, and a session handed down from another can't go higher than the one it came from.</p>
+    </details>
+
+    <details class="how-more">
+      <summary>What every request must pass</summary>
+      <ul>
+        <li><strong>Safe Arrest is off,</strong> and the kernel's database and clock pass their checks.</li>
+        <li><strong>The operator is registered,</strong> not revoked, and allowed to approve that kind of action.</li>
+        <li><strong>The session is valid:</strong> it belongs to that operator, hasn't expired, and covers the action's risk level.</li>
+        <li><strong>The approval is genuine:</strong> signed by the operator and the kernel, unexpired (five minutes by default), and used only once, so an old approval can't be replayed.</li>
+        <li><strong>Location:</strong> an operator can be limited to certain regions or a distance from a set point.</li>
+        <li><strong>Rate limit:</strong> more than 120 requests a minute from one operator are refused, and repeat offenders are made to wait.</li>
+        <li><strong>The AI model (levels 3 and 4):</strong> the request must say which model is asking and report its drift score. It is refused if the score is over the model's limit or the model is marked experimental. The kernel relies on the score it is given; it doesn't measure the model itself.</li>
+      </ul>
+      <p>A refusal is logged with its reason, such as REPLAY_DETECTED or MODEL_DRIFT_EXCEEDED.</p>
+    </details>
+
+    <details class="how-more">
+      <summary>How decisions are recorded</summary>
+      <p><strong>The kernel's audit log.</strong> Every event (approvals, decisions, refusals, stops) is an entry linked to the one before it by a SHA-256 hash, so changing an old entry breaks every link after it. Every 100 entries the kernel signs a checkpoint over that stretch of the log. Someone who edits an entry and redoes all the hashes after it is still caught, because the checkpoint signature covers the original entries. The newest entries, up to 100, are protected by hashes alone until the next checkpoint.</p>
+      <p><strong>The kernel's key.</strong> In production the signing key must come from a secret setting. The kernel refuses to start with no key or an unsafe one, and if a public key is pinned, a swapped key stops it instead of signing a new history.</p>
+      <p><strong>The Decision Ledger.</strong> The A.R.T. demo and the other parts of the project write decisions to one shared ledger. Each record holds its position, the previous record's hash, the decision details, its own hash, the ID of the key that signed it, and its own Ed25519 signature. A decision record stores a hash of the AI's input rather than the input itself, plus the model version and fingerprint, policy version, operator, risk level and time.</p>
+      <ul>
+        <li><strong>Every signature is checked,</strong> not only the last one.</li>
+        <li><strong>Pinned keys:</strong> a checker can supply the public keys it expects, so a ledger re-signed with someone else's key fails.</li>
+        <li><strong>Proof for one decision:</strong> any single record can be exported as a proof that can be checked on its own.</li>
+        <li><strong>Exports:</strong> an exported ledger carries a signed header that commits to how many records it holds, so cutting records off the end is caught.</li>
+      </ul>
+    </details>
+
+    <p class="scope-note">This describes the open-source code in the repository today. It is software in development, not a certified or independently validated product.</p>
+    <div class="proof-links">
+      <a href="https://github.com/jsellars88/H-W-supreme-Ai-/blob/main/docs/ECOSYSTEM_MAP.md">See what is built so far</a>
+    </div>
+  </section>
+
   <section class="proof-card" aria-labelledby="proof-title">
     <p class="proof-tag">WHITE SWAN OS · SOFTWARE SIMULATION</p>
     <h1 id="proof-title">A.R.T. rescue governance simulation</h1>
