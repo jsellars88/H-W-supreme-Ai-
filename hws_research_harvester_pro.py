@@ -22,6 +22,13 @@ Features:
 
 from __future__ import annotations
 
+# Permit offline patent commands without loading the web harvester dependencies.
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "patents":
+        from hws_patent_harvester import main as patent_main
+        raise SystemExit(patent_main(sys.argv[2:]))
+
 import argparse
 import hashlib
 import io
