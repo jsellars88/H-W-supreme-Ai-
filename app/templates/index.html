@@ -172,7 +172,7 @@
   .how-more summary { cursor: pointer; padding: 14px 0; font-weight: 700; color: #93c5fd; }
   .how-more[open] { padding-bottom: 16px; }
   .how-more p { margin-top: 10px; }
-  .top-links { display: flex; justify-content: center; margin: -8px 0 clamp(20px, 5vw, 32px); }
+  .top-links { display: flex; flex-wrap: wrap; gap: 4px 20px; justify-content: center; margin: -8px 0 clamp(20px, 5vw, 32px); }
   .top-links a { color: #93c5fd; text-underline-offset: .2em; padding: 8px 4px; font-weight: 600; }
   .contact-card { margin-top: 24px; padding: clamp(20px, 5vw, 44px); background: var(--surface); border: 1px solid #385170; border-radius: 16px; scroll-margin-top: 16px; }
   .contact-card h2 { font-size: clamp(24px, 4.8vw, 36px); line-height: 1.1; }
@@ -188,6 +188,7 @@
     <img src="{{ url_for('static', filename='hws-logo.webp') }}" width="640" height="508" alt="Holmes &amp; Watson Supreme AI Ecosystem">
   </header>
   <nav class="top-links" aria-label="Page links">
+    <a href="/demo">Try the live demo</a>
     <a href="#contact">Interested in a pilot? Get in touch</a>
   </nav>
   <section class="how-card" id="how-it-works" aria-labelledby="how-title">
