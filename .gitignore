@@ -155,3 +155,6 @@ node_modules/
 # Benchmark runs (benchmarks/results/baseline.json is committed on purpose)
 benchmarks/results/latest.json
 benchmarks/results/quick.json
+
+# Local patent observation store and SQLite sidecars
+/guardian_vault_x/patent_intelligence.sqlite*

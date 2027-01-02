@@ -23,7 +23,8 @@ Each part is labelled with where it stands today. "Tested" means it has automate
 | Optional Sigstore Rekor anchoring for ledger records | `rekor_anchor.py` | In development, tested in offline mode |
 | Governed execution core (gateway, identity stub, kernel, ledger) | `hws-governed-core/` | In development, has its own tests ([README](hws-governed-core/README.md)) |
 | Cornerstone governance gate | `cornerstone.py`, `cornerstone_server.py` | Reference implementation, not production |
-| Research Harvester (topic-restricted public research ingest) | `hws_research_harvester_pro.py` | In development, no automated tests |
+| Research Harvester (topic-restricted public research ingest) | `hws_research_harvester_pro.py` | In development; legacy ingest untested |
+| Patent intelligence (versioned source observations, [guide](docs/PATENT_INTELLIGENCE.md)) | `hws_patent_harvester.py` | In development; offline tests, live OPS access unverified |
 | Web front end and ecosystem page | `app/` (Flask), `package.json` and `next.config.js` (Next.js) | Early |
 
 The wider ecosystem in the Holmes & Watson vision (OmniBots, Omni-Scout, the remaining WhiteSwan planes and subsystems, and more) is **planned** and is not part of this codebase yet.

@@ -1,0 +1,93 @@
+[
+  {
+    "publication_id": "CN120207588A",
+    "title": "Multi-mode propulsion system for a water-air cross-domain vehicle",
+    "publication_date": "2025-06-27",
+    "priority_date": "2025-03-14",
+    "applicant": "Beijing Jiaotong University",
+    "topic": "dual-medium propulsion",
+    "claim_note": "Claim 1 concerns a brushless motor, high/low-speed transmissions and a variable-pitch propeller.",
+    "source": "google_patents",
+    "source_url": "https://patents.google.com/patent/CN120207588A/en",
+    "observed_date": "2026-12-26",
+    "reported_status": "pending"
+  },
+  {
+    "publication_id": "US20260049614A1",
+    "title": "Tapered rotary disc pump",
+    "publication_date": "2026-02-19",
+    "priority_date": "2024-08-18",
+    "applicant": "Discflo Corp",
+    "topic": "rotary/disc pumps",
+    "claim_note": "Claim 1 describes paired discs, connecting standoffs and vanes with taper geometry.",
+    "source": "google_patents",
+    "source_url": "https://patents.google.com/patent/US20260049614A1/en",
+    "observed_date": "2026-12-26",
+    "reported_status": "pending"
+  },
+  {
+    "publication_id": "CN120889738A",
+    "title": "High reliability piston fluid pump (translated title)",
+    "publication_date": "2025-11-04",
+    "priority_date": "2025-07-31",
+    "applicant": "Wuhan Gaoxin Technology Co Ltd",
+    "topic": "passive fluidics",
+    "claim_note": "Claim 1 describes a Tesla valve in a piston; later claims describe another valve in the cylinder.",
+    "source": "google_patents",
+    "source_url": "https://patents.google.com/patent/CN120889738A/zh",
+    "observed_date": "2026-12-26",
+    "reported_status": "pending"
+  },
+  {
+    "publication_id": "WO2026102517A2",
+    "title": "Modified Tesla turbine for power generation in industrial settings",
+    "publication_date": "2026-05-21",
+    "priority_date": "2024-09-19",
+    "applicant": "102174309 Saskatchewan Ltd",
+    "topic": "rotary/disc pumps",
+    "claim_note": "Claim 1 describes a turbine rotor with discs and surrounding blades; not a pump performance result.",
+    "source": "google_patents",
+    "source_url": "https://patents.google.com/patent/WO2026102517A2/en",
+    "observed_date": "2026-12-26",
+    "reported_status": "pending",
+    "family_publications": [
+      "CA3258521A1",
+      "WO2026102517A3"
+    ]
+  },
+  {
+    "publication_id": "US20240092129A1",
+    "title": "Waterproof UAV for capturing images",
+    "publication_date": "2024-03-21",
+    "priority_date": "2022-09-14",
+    "applicant": "Snap Inc (listed assignee)",
+    "topic": "dual-medium propulsion",
+    "claim_note": "Claim 1 describes a waterproof shroud, propeller, buoyant housing and processor with aerial and underwater modes.",
+    "source": "google_patents",
+    "source_url": "https://patents.google.com/patent/US20240092129A1/en",
+    "observed_date": "2026-12-26",
+    "reported_status": "pending",
+    "family_publications": [
+      "EP4587332A1",
+      "WO2024058872A1",
+      "KR20250067850A",
+      "CN119947960A"
+    ]
+  },
+  {
+    "publication_id": "US20260063147A1",
+    "title": "Pump with bushing and dampener",
+    "publication_date": "2026-03-05",
+    "priority_date": "2024-09-05",
+    "applicant": "Electrosea LLC",
+    "topic": "magnetic drives",
+    "claim_note": "Magnetic drive pump disclosure includes an impeller, magnet, bushing and elastomeric dampener.",
+    "source": "google_patents",
+    "source_url": "https://patents.google.com/patent/US20260063147A1/en",
+    "observed_date": "2026-12-26",
+    "reported_status": "pending",
+    "family_publications": [
+      "WO2026055074A1"
+    ]
+  }
+]
