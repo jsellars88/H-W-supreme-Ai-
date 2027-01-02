@@ -50,6 +50,28 @@ writes `agent_evidence.json`, which anyone can check on their own with:
 python hws_ledger.py agent_evidence.json
 ```
 
+## Try it in a browser
+
+The website has a phone-friendly demo at `/demo` (`app/demo.py`,
+`app/templates/demo.html`). A visitor picks an action a sample support agent
+wants to take (look up an order, refund $120, close an account, email every
+customer), sees the policy's answer, signs off as two sample approvers, flips
+Safe Arrest, checks the ledger, watches an edited copy fail the check, and
+downloads the record to check with `python hws_ledger.py`.
+
+The tools are stand-ins and the keys are made per visit and thrown away. Each
+visitor gets their own gateway in memory, found by an HttpOnly cookie, with a
+cap of 60 actions per visit, 200 visits at once and 30 minutes idle. State
+lives in one process, so the site must run with one gunicorn worker (the
+default, and what Render uses today); a restart starts everyone over.
+
+Run it locally:
+
+```bash
+pip install -r requirements.txt
+gunicorn app.main:app --bind 127.0.0.1:8080   # then open http://127.0.0.1:8080/demo
+```
+
 ## Use it with an agent
 
 ```python
