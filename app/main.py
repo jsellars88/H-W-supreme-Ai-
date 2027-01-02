@@ -4,9 +4,11 @@ import os
 from flask import Flask, jsonify, render_template
 
 from app.demo import bp as demo_bp
+from app.refusal_demo import bp as refusal_demo_bp
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 app.register_blueprint(demo_bp)
+app.register_blueprint(refusal_demo_bp)
 DATA_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "posts.json")
 
 

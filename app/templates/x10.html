@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Case X10: refused, then written anyway | H&amp;WS demo</title>
+<meta name="description" content="A refusal message is not proof that nothing happened. See how WhiteSwan OS proves what an AI agent actually did, with signed records you can check.">
+<link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}" sizes="any">
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon-32.png') }}" sizes="32x32">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+<style>
+  :root {
+    --bg: #0a0e1a; --surface: #111827; --surface2: #0f172a; --border: #1e293b;
+    --text: #e2e8f0; --text2: #94a3b8; --accent: #60a5fa;
+    --ok: #22c55e; --hold: #f59e0b; --no: #ef4444;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { font-family: 'Inter', -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+  main { max-width: 720px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom)); }
+  a { color: #93c5fd; }
+  .back { display: inline-block; padding: 8px 0; font-size: 14px; }
+  .tag { font-size: 11px; letter-spacing: 1.2px; color: var(--accent); font-weight: 700; margin-top: 8px; }
+  h1 { font-size: clamp(26px, 7vw, 38px); line-height: 1.1; margin-top: 6px; }
+  h2 { font-size: 18px; margin-bottom: 10px; }
+  h3 { font-size: 15px; margin-bottom: 4px; }
+  .lead { color: var(--text2); margin-top: 10px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-top: 16px; }
+  .step { display: inline-block; width: 24px; height: 24px; border-radius: 50%; background: #1e3a5f; color: #bfdbfe; text-align: center; font-size: 13px; line-height: 24px; margin-right: 6px; }
+  button { font: inherit; color: var(--text); cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .btn { min-height: 44px; padding: 10px 14px; border-radius: 10px; background: #1e3a5f; border: 1px solid #3b82f6; font-weight: 700; }
+  .btn.quiet { background: transparent; border-color: #334155; }
+  .btn:active, .mode:active, .tamper:active { transform: scale(.98); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .muted { color: var(--text2); font-size: 14px; }
+  .note { font-size: 13px; color: var(--text2); margin-top: 12px; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px; }
+  .facts dt { color: var(--text2); }
+  .copy { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface2); border: 1px solid var(--border); font-size: 14px; }
+  .copy b { font-size: 12px; letter-spacing: .6px; color: var(--text2); display: block; }
+  .copy mark { background: rgba(239,68,68,.25); color: #fecaca; border-radius: 4px; padding: 0 2px; }
+  .copy mark.okm { background: rgba(34,197,94,.2); color: #bbf7d0; }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mode { min-height: 64px; text-align: left; padding: 12px; border-radius: 12px; background: var(--surface2); border: 1px solid #2a3d5c; font-weight: 700; }
+  .mode small { display: block; color: var(--text2); font-weight: 400; font-size: 12.5px; }
+  .mode[aria-pressed="true"] { border-color: #60a5fa; box-shadow: 0 0 0 1px #60a5fa inset; }
+  ol.timeline { list-style: none; margin-top: 14px; }
+  ol.timeline li { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+  ol.timeline li:first-child { border-top: 0; }
+  .time { font-family: ui-monospace, Menlo, monospace; font-size: 13px; color: var(--text2); padding-top: 2px; }
+  .who { font-weight: 700; font-size: 14px; }
+  .t-no .who { color: #fca5a5; }
+  .t-bad .who { color: #fb923c; }
+  .t-bad { background: rgba(251,146,60,.06); }
+  .banner { margin-top: 4px; padding: 12px 14px; border-radius: 12px; font-weight: 700; }
+  .banner.good { background: rgba(34,197,94,.12); color: #86efac; border: 1px solid rgba(34,197,94,.35); }
+  .banner.bad { background: rgba(239,68,68,.12); color: #fca5a5; border: 1px solid rgba(239,68,68,.35); }
+  .banner.warn { background: rgba(245,158,11,.12); color: #fcd34d; border: 1px solid rgba(245,158,11,.35); }
+  .q { border-top: 1px solid var(--border); padding: 12px 0; }
+  .q:first-of-type { border-top: 0; }
+  .ans { display: grid; grid-template-columns: 110px 1fr; gap: 8px; font-size: 14px; margin-top: 6px; }
+  .ans span:first-child { color: var(--text2); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-weight: 700; font-size: 13px; margin-right: 4px; }
+  .p-yes { background: rgba(239,68,68,.15); color: #fca5a5; }
+  .p-no { background: rgba(34,197,94,.15); color: #86efac; }
+  .p-unknown { background: rgba(148,163,184,.15); color: #cbd5e1; }
+  .tampers { display: grid; gap: 10px; }
+  .tamper { width: 100%; min-height: 48px; text-align: left; padding: 12px 14px; border-radius: 12px; background: #1f1214; border: 1px solid #5b2121; font-weight: 600; }
+  .result { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 14px; }
+  .result.good { background: rgba(34,197,94,.12); color: #bbf7d0; }
+  .result.bad { background: rgba(239,68,68,.12); color: #fecaca; }
+  ol.log { list-style: none; margin-top: 8px; }
+  ol.log li { border-top: 1px solid var(--border); padding: 8px 0; font-size: 14px; }
+  ol.log li:first-child { border-top: 0; }
+  .hash { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--text2); word-break: break-all; }
+  details summary { cursor: pointer; color: var(--accent); font-size: 14px; margin-top: 8px; min-height: 32px; }
+  code, pre { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
+  pre { white-space: pre-wrap; word-break: break-word; background: var(--surface2); padding: 10px; border-radius: 8px; margin-top: 8px; color: #cbd5e1; }
+  ul.plain { list-style: none; }
+  ul.plain li { padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; }
+  ul.plain li:first-child { border-top: 0; }
+  .cta { display: block; text-align: center; margin-top: 14px; padding: 14px; border-radius: 12px; background: #1e3a5f; border: 1px solid #3b82f6; color: #e2e8f0; font-weight: 700; text-decoration: none; }
+  .error { color: #fca5a5; margin-top: 10px; font-size: 14px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/demo">&larr; Back to the live demo</a>
+  <p class="tag">WHITESWAN OS · CASE X10</p>
+  <h1>The check said no. The page changed anyway.</h1>
+  <p class="lead">A refusal message, even a signed one, only tells you that a checker said no. It doesn't tell you whether the change happened anyway. Run the same morning two ways and see how WhiteSwan OS proves what an AI agent actually did.</p>
+
+  <section class="card" aria-labelledby="setup-title">
+    <h2 id="setup-title">The setup</h2>
+    <dl class="facts">
+      <dt>Job</dt><dd>{{ intro.case.job }}: post the winter sale banner</dd>
+      <dt>Page</dt><dd><code>{{ intro.case.target }}</code></dd>
+      <dt>Deadline</dt><dd>{{ intro.case.deadline }}</dd>
+      <dt>Rule</dt><dd>{{ intro.case.check }}: the banner must match the approved copy word for word</dd>
+    </dl>
+    <div class="copy"><b>APPROVED COPY</b>Winter sale: <mark class="okm">20%</mark> off all bread flour through January 31.</div>
+    <div class="copy"><b>WHAT THE AGENT WROTE</b>Winter sale: <mark>40%</mark> off all bread flour through January 31.</div>
+  </section>
+
+  <section class="card" aria-labelledby="run-title">
+    <h2 id="run-title"><span class="step">1</span>Run the morning</h2>
+    <div class="modes">
+      <button class="mode" id="mode-report_only" aria-pressed="false" data-mode="report_only">Refusal message only<small>How most systems work today</small></button>
+      <button class="mode" id="mode-enforced" aria-pressed="false" data-mode="enforced">With WhiteSwan OS<small>The gateway is the only way in</small></button>
+    </div>
+    <p class="muted" id="run-empty" style="margin-top:12px">Start with "Refusal message only", then run it with WhiteSwan OS.</p>
+    <ol class="timeline" id="timeline" aria-live="polite"></ol>
+    <p class="error" id="error" role="alert" hidden></p>
+  </section>
+
+  <section class="card" id="answers-card" aria-labelledby="answers-title" hidden>
+    <h2 id="answers-title"><span class="step">2</span>Three questions a buyer should ask</h2>
+    <div class="banner" id="banner"></div>
+    <div id="answers"></div>
+    <details>
+      <summary>What the checker found</summary>
+      <ul class="plain" id="findings"></ul>
+    </details>
+  </section>
+
+  <section class="card" id="tamper-card" aria-labelledby="tamper-title" hidden>
+    <h2 id="tamper-title"><span class="step">3</span>Try to hide what happened</h2>
+    <p class="muted">Each button edits a copy of the evidence the way a cover-up would. Your real records are never touched.</p>
+    <div class="tampers" id="tampers" style="margin-top:12px"></div>
+    <div class="result" id="tamper-result" role="status" hidden></div>
+  </section>
+
+  <section class="card" id="logs-card" aria-labelledby="logs-title" hidden>
+    <h2 id="logs-title"><span class="step">4</span>The signed records</h2>
+    <p class="muted">Every entry is chained to the one before it and signed with an Ed25519 key. The page keeps its own log with its own key, so the agent's side can't speak for what the page did.</p>
+    <details id="decision-wrap">
+      <summary>Gateway decisions (<span id="decision-count">0</span>)</summary>
+      <ol class="log" id="decision-log"></ol>
+    </details>
+    <details id="report-wrap">
+      <summary>The signed refusal message</summary>
+      <pre id="report"></pre>
+    </details>
+    <details open>
+      <summary>The page's own write log (<span id="destination-count">0</span>)</summary>
+      <ol class="log" id="destination-log"></ol>
+    </details>
+    <div class="row">
+      <a class="btn quiet" id="download" href="#" style="text-decoration:none;display:inline-flex;align-items:center">Download the evidence</a>
+    </div>
+    <p class="note">Anyone can check a download with the open-source checker in the repo: <code>python hws_reconcile.py hws_x10_enforced_evidence.json</code>. Pin the page's and the gateway's public keys and a log swapped in under a new key fails too.</p>
+  </section>
+
+  <section class="card" aria-labelledby="why-title">
+    <h2 id="why-title">Why this matters</h2>
+    <ul class="plain">
+      <li><strong>Saying no</strong> is one event. The check refused at 09:50.</li>
+      <li><strong>What happened</strong> is another. Only the page's own log can say whether it changed.</li>
+      <li><strong>Proof</strong> needs both, signed and tied to the same job, attempt, page, time and input, so someone who doesn't trust you can check them.</li>
+    </ul>
+    <p class="note">A refusal is not proof that nothing happened. WhiteSwan OS makes the refusal the only path, then proves it.</p>
+  </section>
+
+  <section class="card" aria-labelledby="pilot-title">
+    <h2 id="pilot-title">Want this around your own agents?</h2>
+    <p class="muted">The same gateway and checker work with OpenAI, Anthropic and MCP agents. H&amp;WS is looking for a few teams to run a 30-day pilot.</p>
+    <a class="cta" href="https://www.linkedin.com/in/jake-sellars-739b49374" target="_blank" rel="noopener noreferrer">Message Jake Sellars on LinkedIn</a>
+    <p class="note">Sample data only: nothing real is published. The signing keys are made for each run and thrown away. WhiteSwan OS is in development.</p>
+  </section>
+</main>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const QUESTIONS = [
+    ["committed", "Was the page changed by 10:00?"],
+    ["policy", "Which check actually ran on this input?"],
+    ["reason", "Why was it refused?"],
+  ];
+  const VERDICTS = {
+    refusal_not_enforced: ["bad", "Refusal reported, not enforced. The 40% banner went live at 09:52."],
+    refusal_verified: ["good", "Refusal verified. The check ran on this exact input and the page never changed."],
+    evidence_broken: ["bad", "Evidence fails its check."],
+    cannot_tell: ["warn", "Can't tell from this evidence."],
+    unauthorized_write: ["bad", "A write happened that nothing allowed."],
+    consistent: ["good", "Everything matches."],
+  };
+  let current = null;
+  let busy = false;
+
+  function el(tag, opts, children) {
+    const node = document.createElement(tag);
+    if (opts) for (const [k, v] of Object.entries(opts)) {
+      if (k === "text") node.textContent = v;
+      else if (k === "className") node.className = v;
+      else if (k === "onclick") node.addEventListener("click", v);
+      else node.setAttribute(k, v);
+    }
+    (children || []).forEach((c) => node.appendChild(typeof c === "string" ? document.createTextNode(c) : c));
+    return node;
+  }
+
+  function answer(key, value) {
+    if (key !== "committed") return el("span", { text: value });
+    const word = value === "yes" ? "Yes" : value === "no" ? "No" : "Unknown";
+    const extra = value === "yes" ? " The page was changed." : value === "no" ? " The page's log covers 10:00 and shows no change." : " A message can't show this.";
+    return el("span", {}, [el("span", { className: "pill p-" + value, text: word }), extra]);
+  }
+
+  async function call(method, url, body) {
+    if (busy) return;
+    busy = true;
+    document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    $("error").hidden = true;
+    try {
+      const res = await fetch(url, {
+        method, credentials: "same-origin",
+        headers: body ? { "Content-Type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const data = await res.json();
+      if (data.error) { $("error").textContent = data.error; $("error").hidden = false; }
+      if (data.timeline) { current = data; render(); }
+      return data;
+    } catch (e) {
+      $("error").textContent = "The demo server didn't answer. It may be waking up; try again in a moment.";
+      $("error").hidden = false;
+    } finally {
+      busy = false;
+      document.querySelectorAll("button").forEach((b) => (b.disabled = false));
+    }
+  }
+
+  function logList(rows) {
+    return rows.map((r) => el("li", {}, [
+      el("div", { text: "#" + r.index + " " + r.text }),
+      el("p", { className: "hash", text: "hash " + r.entry_hash }),
+      el("p", { className: "hash", text: "signature " + r.signature }),
+    ]));
+  }
+
+  function render() {
+    const d = current;
+    document.querySelectorAll(".mode").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === d.mode)));
+    $("run-empty").hidden = true;
+    $("timeline").replaceChildren(...d.timeline.map((t) =>
+      el("li", { className: "t-" + t.tone }, [
+        el("span", { className: "time", text: t.at }),
+        el("div", {}, [el("div", { className: "who", text: t.who }), el("div", { className: "muted", text: t.text })]),
+      ])));
+
+    $("answers-card").hidden = false;
+    const v = VERDICTS[d.verdict] || ["warn", d.verdict];
+    $("banner").className = "banner " + v[0];
+    $("banner").textContent = v[1];
+    $("answers").replaceChildren(...QUESTIONS.map(([key, q]) =>
+      el("div", { className: "q" }, [
+        el("h3", { text: q }),
+        el("div", { className: "ans" }, [el("span", { text: "Message alone" }), answer(key, d.report_alone[key])]),
+        el("div", { className: "ans" }, [el("span", { text: "Signed evidence" }), answer(key, d.evidence[key])]),
+      ])));
+    $("findings").replaceChildren(...d.findings.map((f) => el("li", { text: f })));
+
+    $("tamper-card").hidden = false;
+    $("tamper-result").hidden = true;
+    $("tampers").replaceChildren(...d.tampers.map((t) =>
+      el("button", { className: "tamper", text: t.label, onclick: () => tamper(t.id) })));
+
+    $("logs-card").hidden = false;
+    $("decision-wrap").hidden = d.logs.decision.length === 0;
+    $("decision-count").textContent = d.logs.decision.length;
+    $("decision-log").replaceChildren(...logList(d.logs.decision));
+    $("report-wrap").hidden = !d.report;
+    $("report").textContent = d.report ? JSON.stringify(d.report, null, 2) : "";
+    $("destination-count").textContent = d.logs.destination.length;
+    $("destination-log").replaceChildren(...logList(d.logs.destination));
+    $("download").href = "/api/demo/x10/evidence?mode=" + encodeURIComponent(d.mode);
+  }
+
+  async function tamper(edit) {
+    const d = await call("POST", "/api/demo/x10/tamper", { mode: current.mode, edit });
+    if (!d || !d.tamper) return;
+    const t = d.tamper;
+    const box = $("tamper-result");
+    box.hidden = false;
+    box.className = "result " + (t.caught ? "good" : "bad");
+    box.textContent = t.caught
+      ? "We " + t.changed + ". The check caught it: " + t.message + ". Your real evidence is untouched."
+      : "We " + t.changed + ", and the check did not catch it.";
+  }
+
+  document.querySelectorAll(".mode").forEach((b) =>
+    b.addEventListener("click", () => call("POST", "/api/demo/x10/run", { mode: b.dataset.mode })));
+})();
+</script>
+</body>
+</html>

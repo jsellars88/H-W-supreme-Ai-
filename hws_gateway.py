@@ -171,6 +171,49 @@ class Policy:
         )
 
 
+@dataclass(frozen=True)
+class ArgumentCheck:
+    """A named, versioned check on a tool call's arguments.
+
+    The policy decides by tool name. A check looks inside the call: ``fn``
+    gets the arguments and returns ``None`` to pass or a short reason to
+    refuse. ``params`` is whatever the check compares against (for example a
+    hash of approved text); it is hashed into ``digest`` so the ledger shows
+    exactly which version of the check, with which settings, ran on a call.
+    A check that raises refuses the call (fail closed).
+    """
+
+    tool: str
+    name: str
+    version: str
+    fn: Callable[[Mapping[str, Any]], str | None]
+    params: Mapping[str, Any] = field(default_factory=dict)
+
+    def matches(self, tool_name: str) -> bool:
+        return fnmatch.fnmatchcase(tool_name, self.tool)
+
+    @property
+    def digest(self) -> str:
+        return sha256_hex(
+            canonical_json(
+                {"name": self.name, "version": self.version, "params": dict(self.params)}
+            )
+        )
+
+    def run(self, arguments: Mapping[str, Any]) -> dict[str, Any]:
+        try:
+            reason = self.fn(dict(arguments))
+        except Exception as exc:  # fail closed
+            reason = f"check failed to run ({type(exc).__name__})"
+        return {
+            "name": self.name,
+            "version": self.version,
+            "digest": self.digest,
+            "passed": reason is None,
+            "reason": reason or "",
+        }
+
+
 # ── calls and results ────────────────────────────────────────────────────────
 
 
@@ -287,6 +330,9 @@ class AgentGateway:
     ``sas_active`` attribute, such as the WhiteSwan kernel ``Governor``.
     ``record_arguments=False`` stores only a SHA-256 of each call's arguments
     in the ledger, for calls that carry personal or secret data.
+    ``checks`` are ``ArgumentCheck``s run on every call the policy would let
+    run or hold; a failed check refuses the call, and every check that ran is
+    named, with its version and digest, in the signed decision record.
     """
 
     def __init__(
@@ -299,6 +345,7 @@ class AgentGateway:
         agent_id: str = "agent",
         record_arguments: bool = True,
         output_preview_chars: int = 2000,
+        checks: Iterable[ArgumentCheck] | None = None,
     ) -> None:
         self.tools: dict[str, Callable[..., Any]] = dict(tools or {})
         self.policy = policy if policy is not None else Policy()
@@ -309,6 +356,7 @@ class AgentGateway:
         self.agent_id = agent_id
         self.record_arguments = record_arguments
         self.output_preview_chars = output_preview_chars
+        self.checks: list[ArgumentCheck] = list(checks or [])
         self._pending: dict[str, _Pending] = {}
         self._lock = threading.RLock()
 
@@ -365,13 +413,24 @@ class AgentGateway:
                 req["arguments"] = call.arguments
             refs.append(self._record("request", request_id, "request", **req).ref)
 
+            checks_run: list[dict[str, Any]] = []
             if self._safe_arrest():
                 verdict, reason = Verdict.REFUSE, "Safe Arrest State is active"
             elif call.name not in self.tools:
                 verdict, reason = Verdict.REFUSE, "unknown tool"
             else:
                 verdict, reason = rule.verdict, rule.reason
+                if verdict != Verdict.REFUSE:
+                    for check in self.checks:
+                        if check.matches(call.name):
+                            outcome = check.run(call.arguments)
+                            checks_run.append(outcome)
+                            if not outcome["passed"]:
+                                verdict = Verdict.REFUSE
+                                reason = f"{check.name} {check.version}: {outcome['reason']}"
+                                break
 
+            extra: dict[str, Any] = {"checks": checks_run} if checks_run else {}
             refs.append(
                 self._record(
                     "decision",
@@ -383,6 +442,7 @@ class AgentGateway:
                     rule=rule.to_dict(),
                     policy_digest=self.policy.digest,
                     approvals_needed=rule.approvals if verdict == Verdict.HOLD else 0,
+                    **extra,
                 ).ref
             )
 
@@ -675,6 +735,7 @@ __all__ = [
     "FORMAT",
     "AgentGateway",
     "ApprovalError",
+    "ArgumentCheck",
     "GatewayResult",
     "Policy",
     "Rule",

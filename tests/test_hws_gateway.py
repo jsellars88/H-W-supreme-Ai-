@@ -402,3 +402,92 @@ def test_demo_script_runs(tmp_path):
     assert out.returncode == 0, out.stderr
     assert "valid=True" in out.stdout and "checks out independently: True" in out.stdout
     assert (tmp_path / "agent_evidence.json").exists()
+
+
+# ── argument checks ──────────────────────────────────────────────────────────
+
+
+def _publish_gateway(calls):
+    from hws_gateway import ArgumentCheck
+
+    check = ArgumentCheck(
+        tool="publish_*",
+        name="copy-check",
+        version="v2",
+        fn=lambda args: None if args.get("text") == "approved" else "text does not match",
+        params={"approved": "approved"},
+    )
+    return AgentGateway(
+        tools={"publish_page": lambda text: calls.append(text) or "ok"},
+        policy=Policy.from_dict({"default": "allow"}),
+        checks=[check],
+    ), check
+
+
+def test_argument_check_refuses_and_names_the_check_in_the_signed_decision():
+    calls = []
+    gw, check = _publish_gateway(calls)
+    result = gw.submit(ToolCall("publish_page", {"text": "draft"}))
+    assert result.status == Status.REFUSED
+    assert result.reason == "copy-check v2: text does not match"
+    assert calls == []  # the tool never ran
+    decision = [r for r in gw.history(result.request_id) if r["payload"]["kind"] == "decision"][0]
+    ran = decision["payload"]["checks"]
+    assert ran == [
+        {
+            "name": "copy-check",
+            "version": "v2",
+            "digest": check.digest,
+            "passed": False,
+            "reason": "text does not match",
+        }
+    ]
+    assert gw.verify()["valid"]
+
+
+def test_argument_check_passes_matching_input_and_records_it():
+    calls = []
+    gw, _ = _publish_gateway(calls)
+    result = gw.submit(ToolCall("publish_page", {"text": "approved"}))
+    assert result.status == Status.EXECUTED and calls == ["approved"]
+    decision = [r for r in gw.history(result.request_id) if r["payload"]["kind"] == "decision"][0]
+    assert decision["payload"]["checks"][0]["passed"] is True
+
+
+def test_argument_check_that_crashes_refuses_the_call():
+    from hws_gateway import ArgumentCheck
+
+    def boom(args):
+        raise RuntimeError("bug")
+
+    gw = AgentGateway(
+        tools={"publish_page": lambda text: "ok"},
+        policy=Policy.from_dict({"default": "allow"}),
+        checks=[ArgumentCheck(tool="publish_page", name="c", version="1", fn=boom)],
+    )
+    result = gw.submit(ToolCall("publish_page", {"text": "x"}))
+    assert result.status == Status.REFUSED and "failed to run" in result.reason
+
+
+def test_check_digest_changes_with_version_and_params():
+    from hws_gateway import ArgumentCheck
+
+    def make(version, h):
+        return ArgumentCheck(tool="t", name="c", version=version, fn=lambda a: None, params={"h": h})
+
+    base = make("v2", "1")
+    assert base.digest != make("v1", "1").digest
+    assert base.digest != make("v2", "2").digest
+
+
+def test_checks_do_not_run_on_calls_the_policy_already_refuses():
+    from hws_gateway import ArgumentCheck
+
+    seen = []
+    gw = AgentGateway(
+        tools={"delete_all": lambda: "gone"},
+        policy=Policy.from_dict(POLICY),
+        checks=[ArgumentCheck(tool="*", name="c", version="1", fn=lambda a: seen.append(a))],
+    )
+    assert gw.submit(ToolCall("delete_all", {})).status == Status.REFUSED
+    assert seen == []
